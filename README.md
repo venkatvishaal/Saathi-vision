@@ -1,0 +1,33 @@
+# Saathi
+
+A web app that finds what is really hurting a small business, connects the founder live to someone who can help, and checks five days later whether it worked.
+
+Built for GHCI 27, Problem Statement 1: Founder's Edge.
+
+<!-- Phase A5: live link, video link, two screenshots -->
+
+## The problem
+A first-time founder often asks for a loan when her price is below her cost. Advice alone does not fix that. She needs the real cause, and a person who has been there.
+
+## How it works
+1. She opens a link and speaks, in Tamil or English. No password, no app store.
+2. Code checks her numbers and finds the cause.
+3. She hears a story from a founder with the same problem.
+4. If she needs more, she is connected live to a verified helper. Each speaks her own language.
+5. On day 5 Saathi asks whether it worked.
+
+The system design is in `docs/ARCHITECTURE.md`.
+
+## Where generative AI is used
+Gemini turns free speech into a small checked form. Sarvam handles speech and translation. Sums, causes, matches and scheme rules are plain code, so no figure is made up.
+
+<!-- Phase B3: measured accuracy and load test results -->
+
+## Run it
+Needs Node 22. `npm install`, copy `.env.example` to `.env.local`, then `npm run dev`. With `PROVIDERS=fake` no AI keys are needed. Full steps are in `docs/DEPLOYMENT.md`.
+
+## Limits
+Two languages, two kinds of live helper, and free AI quotas that suit about 35 sessions a day. The day 5 step is simulated in the demo.
+
+## AI tools
+See `docs/AI_USAGE.md`.

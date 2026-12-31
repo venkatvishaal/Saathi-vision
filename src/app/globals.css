@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+/* The page of a khata, the ruled account book a small shop keeps. See docs/DESIGN.md */
+@theme {
+  --color-paper: #ffffff;
+  --color-rule: #c9d8e6;
+  --color-ink: #1f3a6e;
+  --color-cloth: #b3202a;
+  --color-gain: #1e6b3a;
+  --color-pencil: #4a5560;
+  --font-sans: "Anek Tamil Variable", "Anek Latin Variable", sans-serif;
+}
+body { background: var(--color-paper); color: var(--color-ink); font-family: var(--font-sans); font-size: 18px; line-height: 1.5; }
+:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
