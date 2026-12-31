@@ -5,11 +5,21 @@ const keys: Record<string, string[][]> = {
   people: [["id"]], conversations: [["person_id"]], messages: [["id"], ["feed_id", "client_id"]],
 };
 
+// Column defaults from the core migration that the server relies on.
+const defaults: Record<string, () => Row> = {
+  people: () => ({ verified: false, free_until: null, asked_count: 0, helped_count: 0, is_demo: false, work_kind: "founder", years: 0, country: "India" }),
+  requests: () => ({ status: "asking", created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 180_000).toISOString() }),
+  offers: () => ({ status: "sent", why: [] }),
+  chats: () => ({ id: crypto.randomUUID(), ended_at: null, reported: false }),
+  stories: () => ({ approved: false, worked_count: 0, is_demo: false }),
+};
+
 export function fakeDb() {
   const tables: Record<string, Row[]> = {};
   let nextId = 1;
   const rpc: Record<string, (args: Row) => unknown> = { allow_action: () => true, spend: () => true };
   const files = new Map<string, Blob>();
+  const log: string[] = []; // writes in the order they ran, for order tests
 
   function from(name: string) {
     const rows = (tables[name] ??= []);
@@ -20,10 +30,11 @@ export function fakeDb() {
     const same = (a: Row, b: Row, cols: string[]) => cols.every((c) => a[c] === b[c]);
 
     function run() {
+      if (op !== "select") log.push(`${op}:${name}`);
       if (op === "insert" || op === "upsert") {
         const out: Row[] = [];
         for (const p of Array.isArray(payload) ? payload : [payload]) {
-          const row: Row = name === "messages" ? { id: nextId++, created_at: new Date().toISOString(), ...p } : { ...p };
+          const row: Row = { ...defaults[name]?.(), ...(name === "messages" && { id: nextId++, created_at: new Date().toISOString() }), ...p };
           const cols = opts.onConflict?.split(",");
           const hit = cols && rows.find((r) => same(r, row, cols));
           if (op === "upsert" && hit) { if (!opts.ignoreDuplicates) { Object.assign(hit, p); out.push(hit); } continue; }
@@ -34,7 +45,7 @@ export function fakeDb() {
         return { data: out, error: null };
       }
       let hits = rows.filter((r) => filters.every((f) => f(r)));
-      if (op === "update") { hits.forEach((r) => Object.assign(r, payload)); return { data: hits, error: null }; }
+      if (op === "update") hits.forEach((r) => Object.assign(r, payload));
       if (op === "delete") { for (const r of hits) rows.splice(rows.indexOf(r), 1); return { data: hits, error: null }; }
       if (orderBy) { const c = orderBy; hits = [...hits].sort((a, b) => (a[c] as number) - (b[c] as number)); }
       hits = hits.slice(0, limit);
@@ -46,7 +57,10 @@ export function fakeDb() {
     const q = {
       select: () => q,
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), q),
-      gt: (c: string, v: number) => (filters.push((r) => (r[c] as number) > v), q),
+      gt: (c: string, v: number | string) => (filters.push((r) => r[c] != null && (r[c] as number) > (v as number)), q),
+      in: (c: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[c])), q),
+      // An embedded column ("chats.ended_at") is absent from fake rows, so it reads as null.
+      is: (c: string, v: null | boolean) => (filters.push((r) => (r[c] ?? null) === v), q),
       // Only the "a.eq.x,b.eq.y" form that src/server uses.
       or: (s: string) => (filters.push((r) => s.split(",").some((p) => { const [c, , v] = p.split("."); return String(r[c!]) === v; })), q),
       order: (c: string) => ((orderBy = c), q),
@@ -74,7 +88,7 @@ export function fakeDb() {
   });
 
   return {
-    tables, rpc, files,
+    tables, rpc, files, log,
     client: {
       from,
       rpc: async (fn: string, args: Row) => ({ data: rpc[fn]?.(args) ?? null, error: null }),

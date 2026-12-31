@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { myChat } from "@/server/chat";
 import { db } from "@/server/db";
 import { getState, hasMessage } from "@/server/feed";
 import { HttpError, route } from "@/server/http";
 import { toText } from "@/server/providers/speech";
-import { requirePerson } from "@/server/session";
-import { allow, takeTurn } from "@/server/talk";
+import { allow, requirePerson } from "@/server/session";
+import { takeTurn } from "@/server/talk";
 
 const MAX_BYTES = 4_000_000; // the browser stops recording at 28 seconds, well under this
 const types: Record<string, string> = {
@@ -29,10 +30,12 @@ export function POST(req: Request) {
     if (!(await allow(p.id, "voice", 10, 60))) throw new HttpError(429, "slow_down");
 
     const voicePath = `${p.id}/${clientId.data}.${ext}`;
+    // In a chat with someone of her language the recording itself is passed on: no speech to text, no speech credit.
+    const passOn = (await myChat(p))?.other.lang === p.lang;
     const [saved, text] = await Promise.all([
-      db.storage.from("voice").upload(voicePath, audio, { contentType: type, upsert: true }), toText(audio, p.lang)]);
+      db.storage.from("voice").upload(voicePath, audio, { contentType: type, upsert: true }), passOn ? null : toText(audio, p.lang)]);
     if (saved.error) throw saved.error;
-    if (!text) throw new HttpError(503, "voice_unavailable"); // the page asks her to type it
-    return takeTurn(p, { clientId: clientId.data, text, voicePath });
+    if (!text && !passOn) throw new HttpError(503, "voice_unavailable"); // the page asks her to type it
+    return takeTurn(p, { clientId: clientId.data, text: text ?? undefined, voicePath });
   });
 }

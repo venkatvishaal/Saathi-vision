@@ -5,14 +5,21 @@ import { findCause, numberInWords, runCheck } from "@/rules";
 import { pickStory } from "@/stories";
 import { rupees, t, type TextKey } from "@/text";
 import { db } from "../db";
+import { findHelpers, rankHelpers, type Picked } from "../match";
+import { allow } from "../session";
 import { isPlainNumber, understand } from "../understand";
 
 export type Data = Record<string, unknown>;
-export interface Turn { text: string | null; choice: string | null; lang: Lang; spoken: boolean }
+export interface Turn { text: string | null; choice: string | null; lang: Lang; spoken: boolean; personId: string }
 export interface Said { key: TextKey; vars?: Record<string, string | number>; kind?: FeedMessage["kind"]; data?: Data }
 export interface Outcome {
   step: string; data: Data; say: Said[]; person?: { field?: Field; district?: string };
   check?: { input: CheckInput; result: CheckResult; cause: Cause["code"] };
+  ask?: Ask; // written after the step is saved, so it happens once
+}
+export interface Ask {
+  id: string; kind: "money" | "advice"; field: Field | null; problem: Problem | null; cause: string | null;
+  summary: string; isLocal: boolean; district: string | null; helpers: Picked[];
 }
 export interface Step {
   input: AppState["input"];
@@ -128,6 +135,22 @@ const toPerson = (data: Data): Outcome =>
     say: [{ key: "ask_connect" }] });
 const trying = (data: Data): Outcome => ({ step: "TRYING", data, say: [{ key: "trying" }] });
 
+/** Her yes to a person: code picks up to 3 verified free helpers. Nobody free means she hears so at once. */
+async function askPeople(data: Data, personId: string): Promise<Outcome> {
+  if (!(await allow(personId, "request", 5, 86_400))) return { step: "NOBODY_FREE", data, say: [{ key: "too_many_requests" }] };
+  const kind = data.person_kind === "money" ? "money" : "advice";
+  const field = Field.safeParse(data.field).data ?? null;
+  const problem = Problem.safeParse(data.story_problem).data ?? Problem.safeParse(data.problem).data ?? null;
+  const district = typeof data.district === "string" ? data.district : null;
+  const isLocal = data.is_local === true;
+  const helpers = rankHelpers(await findHelpers(kind, field), { kind, field, problem, isLocal, district, state: null, country: "India" });
+  if (!helpers.length) return { step: "NOBODY_FREE", data, say: [{ key: "nobody_free" }] };
+  const id = crypto.randomUUID();
+  const summary = (typeof data.summary_en === "string" ? data.summary_en : "").slice(0, 300); // from masked words
+  return { step: "ASKING", data: { ...data, request_id: id, chat_id: null }, say: [{ key: "asking", vars: { n: helpers.length } }],
+    ask: { id, kind, field, problem, cause: typeof data.cause === "string" ? data.cause : null, summary, isLocal, district, helpers } };
+}
+
 // ---- Stories: the database finds the candidates, C's pickStory decides.
 interface StoryRow { id: string; helper_id: string | null; kind: Story["kind"]; field: Field; problem: Story["problem"]; stage: Story["stage"];
   text_en: string; text_ta: string; teller_name: string | null; worked_count: number; is_demo: boolean }
@@ -150,6 +173,8 @@ async function toStory(data: Data, lang: Lang, before: Said[]): Promise<Outcome>
   return { step: "STORY", data: { ...data, story_id: s.id }, say: [...before, { key: s.isDemo ? "story_line_demo" : "story_line", kind: "story",
     vars: { text: lang === "ta" ? s.textTa : s.textEn }, data: { storyId: s.id, isDemo: s.isDemo, reason: hit.reason } }] };
 }
+
+const still = (step: string): Step => ({ input: "none", choices: () => [], handle: async (_turn, data) => ({ step, data, say: [] }) });
 
 /** One entry per step. Code decides where she goes next; the AI only fills the form. */
 export const steps: Record<string, Step> = {
@@ -270,16 +295,30 @@ export const steps: Record<string, Step> = {
     },
   },
 
-  // shortcut: A3 replaces this with the real request to helpers.
   PERSON_YES: {
     input: "talk", choices: yesNo,
     async handle(turn, data) {
       const a = await heard(turn, t("en", "ask_connect"));
-      if (a === "yes") return { step: "PERSON_YES", data, say: [{ key: "connect_soon" }] };
+      if (a === "yes") return askPeople(data, turn.personId); // her recorded yes: talk.ts writes the consent before any offer
       if (a === "no") return toStory(data, turn.lang, []);
       return { step: "PERSON_YES", data, say: [{ key: "ask_connect" }] };
     },
   },
 
-  TRYING: { input: "none", choices: () => [], handle: async (_turn, data) => ({ step: "TRYING", data, say: [] }) },
+  // Set by the cron (expire_requests) when nobody accepted in 3 minutes, or at once when nobody was free.
+  NOBODY_FREE: {
+    input: "talk", choices: (lang) => pick(lang, ["again", "ask_again"], ["story", "hear_story"]),
+    async handle(turn, data) {
+      const a = await heard(turn, t("en", "nobody_free"));
+      if (a === "again" || a === "yes" || a === "ask_person") return askPeople(data, turn.personId);
+      if (a === "story" || a === "no") return toStory(data, turn.lang, []);
+      return { step: "NOBODY_FREE", data, say: [{ key: "pick_one" }] };
+    },
+  },
+
+  TRYING: still("TRYING"),
+  ASKING: still("ASKING"), // she waits; accept_offer or the cron moves her on
+  CHAT: { ...still("CHAT"), input: "talk" }, // notes go to the other person through chat.ts, never through handle
+  H_WAITING: still("H_WAITING"),
+  H_READY: still("H_READY"),
 };

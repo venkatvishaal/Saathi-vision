@@ -5,6 +5,7 @@ import { t, type TextKey } from "@/text";
 import { useFeed, type Pending } from "./useFeed";
 import { useRecorder } from "./useRecorder";
 import { AccountBook } from "@/ui/AccountBook";
+import { HelperPanel } from "../_helper/HelperPanel";
 import { play, playAll, stopPlaying, unlock } from "./voice";
 
 const big = "min-h-14 w-full rounded border-2 border-ink px-4 text-left text-lg font-medium";
@@ -18,22 +19,33 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
   const [aside, setAside] = useState<TextKey | null>(null);
   const typeBox = useRef<HTMLInputElement>(null);
   const openKeyboard = useCallback(() => { setTyping(true); setTimeout(() => typeBox.current?.focus(), 0); }, []);
-  const { state, pending, notice, send } = useFeed(first, openKeyboard);
+  const { state, pending, notice, setNotice, send, take, refresh } = useFeed(first, openKeyboard);
   const rec = useRecorder((clip) => void send({ clientId: crypto.randomUUID(), label: "", clip, failed: false }));
 
   // Speak each new line from Saathi once, in order. On reopening the page, old lines stay quiet.
   const spoken = useRef(fresh ? 0 : (first.messages.at(-1)?.id ?? 0));
   useEffect(() => {
-    const lines = state.messages.filter((m) => m.who === "saathi" && m.hasVoice && m.id > spoken.current);
+    const lines = state.messages.filter((m) => m.who !== "me" && m.hasVoice && m.id > spoken.current);
     if (!lines.length) return;
     spoken.current = lines.at(-1)!.id;
     if (sound) playAll(lines, lang);
   }, [state.messages, sound, lang]);
 
-  const current = state.messages.findLast((m) => m.who === "saathi");
+  const chat = state.step === "CHAT";
+  // In a chat every note stays in order; outside it, Saathi's latest line is shown large.
+  const current = chat ? undefined : state.messages.findLast((m) => m.who === "saathi");
+  const otherLabel = say(state.me.role === "founder" ? "other_helper" : "other_founder");
   const earlier = state.messages.filter((m) => m !== current);
   const talk = state.input !== "none";
   const busy = pending.some((p) => !p.failed);
+
+  async function endChat(report: boolean) {
+    const res = await fetch("/api/chat/end", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ report }) }).catch(() => null);
+    if (res?.ok) return take(await res.json());
+    if (res?.status === 409) return refresh();
+    setNotice(res ? "error" : "offline");
+  }
 
   const typed = (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,7 +68,8 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
       <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-8 min-[900px]:grid min-[900px]:max-w-6xl min-[900px]:grid-cols-[1fr_24rem] min-[900px]:gap-8">
         <section aria-label={say("saathi")} className="flex flex-col gap-4 pt-4 min-[900px]:max-w-2xl">
           <ol className="flex flex-col gap-2 text-pencil">
-            {earlier.map((m) => <Line key={m.id} m={m} lang={lang} who={say(m.who === "me" ? "you" : "saathi")} playLabel={say("play")} />)}
+            {earlier.map((m) => <Line key={m.id} m={m} lang={lang} who={m.who === "me" ? say("you") : m.who === "other" ? otherLabel : say("saathi")}
+              playLabel={say("play")} voiceLabel={say("voice_note")} untranslated={say("not_translated")} />)}
             {pending.map((p) => <PendingLine key={p.clientId} p={p} say={say} onRetry={() => void send(p)} />)}
           </ol>
 
@@ -86,6 +99,15 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
             </div>
           )}
 
+          {state.me.role === "helper" && !chat && <HelperPanel state={state} take={take} refresh={refresh} />}
+
+          {chat && (
+            <div className="grid grid-cols-2 gap-3">
+              <button type="button" className={big} disabled={busy} onClick={() => void endChat(false)}>{say("end_chat")}</button>
+              <button type="button" className={`${big} border-cloth text-cloth`} disabled={busy} onClick={() => void endChat(true)}>{say("report")}</button>
+            </div>
+          )}
+
           <p role="status" className="min-h-7 text-pencil">
             {busy ? say("one_moment") : notice ? say(notice)
               : rec.mic === "refused" ? say("mic_refused") : rec.mic === "missing" ? say("mic_missing") : aside ? say(aside) : ""}
@@ -110,7 +132,7 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
               </div>
               <div className="flex justify-between gap-4">
                 <button type="button" className="py-2 underline underline-offset-4" onClick={openKeyboard}>{say("type_instead")}</button>
-                <button type="button" className="py-2 underline underline-offset-4" onClick={() => setAside("get_person_soon")}>{say("get_person")}</button>
+                {!chat && <button type="button" className="py-2 underline underline-offset-4" onClick={() => setAside("get_person_soon")}>{say("get_person")}</button>}
               </div>
               {typing && (
                 <form onSubmit={typed} className="flex gap-2">
@@ -130,10 +152,14 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
   );
 }
 
-function Line({ m, lang, who, playLabel }: { m: FeedMessage; lang: AppState["me"]["lang"]; who: string; playLabel: string }) {
+function Line({ m, lang, who, playLabel, voiceLabel, untranslated }: { m: FeedMessage; lang: AppState["me"]["lang"]; who: string;
+  playLabel: string; voiceLabel: string; untranslated: string }) {
   return (
-    <li className={`flex items-start gap-2 ${m.who === "me" ? "text-ink" : ""}`}>
-      <span className="flex-1"><span className="sr-only">{who}: </span>{m.who === "me" ? "› " : ""}{m.text}</span>
+    <li className={`flex items-start gap-2 ${m.who === "saathi" ? "" : "text-ink"}`}>
+      <span className="flex-1">
+        <span className={m.who === "other" ? "font-semibold" : "sr-only"}>{who}: </span>{m.who === "me" ? "› " : ""}{m.text || voiceLabel}
+        {m.data.untranslated === true && <span className="text-sm text-pencil"> ({untranslated})</span>}
+      </span>
       {m.hasVoice && <button type="button" className="shrink-0 text-sm underline" onClick={() => play(m.id, m.text, lang)}>{playLabel}</button>}
     </li>
   );

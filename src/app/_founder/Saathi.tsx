@@ -3,19 +3,20 @@ import { useEffect, useState } from "react";
 import type { AppState, Lang } from "@/contracts";
 import { browserClient } from "@/lib/supabase";
 import { t } from "@/text";
+import { SignUp } from "../_helper/SignUp";
 import { Founder } from "./Founder";
 import { unlock } from "./voice";
 
-type View = "loading" | "lang" | "role" | "founder";
+type View = "loading" | "lang" | "role" | "helper" | "founder";
 const big = "min-h-14 w-full rounded border-2 border-ink px-4 text-xl font-semibold";
 
-/** First visit: language, then founder or helper. A returning founder goes straight to her conversation. */
+/** First visit: language, then founder or helper. A returning person goes straight to her conversation. */
 export function Saathi() {
   const [view, setView] = useState<View>("loading");
   const [lang, setLang] = useState<Lang>("ta");
   const [state, setState] = useState<AppState | null>(null);
   const [fresh, setFresh] = useState(false);
-  const [note, setNote] = useState<"helper_soon" | "error" | "offline" | null>(null);
+  const [note, setNote] = useState<"error" | "offline" | null>(null);
 
   useEffect(() => {
     fetch("/api/state").then(async (res) => {
@@ -46,6 +47,11 @@ export function Saathi() {
   }
 
   if (view === "founder" && state) return <Founder first={state} fresh={fresh} />;
+  if (view === "helper") return (
+    <main className="mx-auto w-full max-w-md p-6">
+      <SignUp lang={lang} onJoined={(s) => { setState(s); setFresh(true); setView("founder"); }} />
+    </main>
+  );
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-4 p-6">
       {view === "lang" && (
@@ -59,7 +65,7 @@ export function Saathi() {
         <>
           <h1 className="text-[26px] font-semibold text-cloth">{t(lang, "saathi")}</h1>
           <button type="button" autoFocus className={big} onClick={() => void needHelp()}>{t(lang, "need_help")}</button>
-          <button type="button" className={big} onClick={() => setNote("helper_soon")}>{t(lang, "can_help")}</button>
+          <button type="button" className={big} onClick={() => setView("helper")}>{t(lang, "can_help")}</button>
         </>
       )}
       <p role="status" className="min-h-7 text-pencil">{view === "loading" ? t(lang, "one_moment") : note ? t(lang, note) : ""}</p>

@@ -11,6 +11,6 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 export const signIn = (id: string | null) => { fake.user = id; };
-export const reset = () => { for (const k of Object.keys(fake.db.tables)) delete fake.db.tables[k]; fake.db.files.clear(); };
+export const reset = () => { for (const k of Object.keys(fake.db.tables)) delete fake.db.tables[k]; fake.db.files.clear(); fake.db.log.length = 0; };
 export const post = (body: unknown) =>
   new Request("http://test/api", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

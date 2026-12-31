@@ -12,17 +12,21 @@ export function GET(_req: Request, ctx: { params: Promise<{ messageId: string }>
     const p = await requirePerson();
     const id = Number((await ctx.params).messageId);
     if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, "bad_input");
-    const { data: m, error } = await db.from("messages").select("feed_id, who, text_key, voice_path, data").eq("id", id).maybeSingle();
+    const { data: m, error } = await db.from("messages").select("feed_id, who, text_key, body, voice_path, data").eq("id", id).maybeSingle();
     if (error) throw error;
     if (!m || m.feed_id !== p.id) throw new HttpError(403, "not_yours");
 
     const files = db.storage.from("voice");
     let path = m.voice_path as string | null;
-    if (!path && m.who === "saathi" && m.text_key && isTextKey(m.text_key)) {
-      // Saathi's lines are spoken once and kept under tts/, so everyone reuses them.
-      const text = t(p.lang, m.text_key, (m.data as { vars?: Record<string, string | number> }).vars);
+    const data = m.data as { vars?: Record<string, string | number>; tts?: boolean };
+    // Saathi's lines, and notes translated into her language, are spoken once, then the file is reused.
+    const text = path ? null : m.who === "saathi" && m.text_key && isTextKey(m.text_key) ? t(p.lang, m.text_key, data.vars)
+      : m.who === "other" && data.tts && m.body ? (m.body as string) : null;
+    if (text) {
       const type = voiceType();
-      path = `tts/${p.lang}/${createHash("sha256").update(text).digest("hex").slice(0, 32)}.${type === "audio/wav" ? "wav" : "mp3"}`;
+      const ext = type === "audio/wav" ? "wav" : "mp3";
+      // A chat note is hers: it stays in her folder, so it is deleted with her voice files, never shared.
+      path = m.who === "other" ? `${p.id}/note-${id}.${ext}` : `tts/${p.lang}/${createHash("sha256").update(text).digest("hex").slice(0, 32)}.${ext}`;
       const cached = await files.createSignedUrl(path, LINK_SECONDS);
       if (cached.data) return Response.redirect(cached.data.signedUrl, 302);
       const voice = await toVoice(text, p.lang);

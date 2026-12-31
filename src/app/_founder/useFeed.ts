@@ -95,5 +95,5 @@ export function useFeed(first: AppState, onKeyboard: () => void) {
     setNotice("error");
   }, [take, refresh, onKeyboard]);
 
-  return { state, pending, notice, setNotice, send };
+  return { state, pending, notice, setNotice, send, take, refresh };
 }

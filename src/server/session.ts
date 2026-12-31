@@ -8,6 +8,14 @@ import { HttpError } from "./http";
 export interface Person {
   id: string; role: "founder" | "helper"; lang: Lang; verified: boolean;
   free_until: string | null; helped_count: number; field: string | null; district: string | null;
+  display_name: string | null; work_kind: "founder" | "banker" | "other"; is_demo: boolean;
+}
+
+/** The signed-in person, who must be a helper. */
+export async function requireHelper(): Promise<Person> {
+  const p = await requirePerson();
+  if (p.role !== "helper") throw new HttpError(403, "not_yours");
+  return p;
 }
 
 /** The signed-in user's ID from the session cookie. Never from the request body. */
@@ -30,4 +38,11 @@ export async function requirePerson(): Promise<Person> {
   if (error) throw error;
   if (!data) throw new HttpError(401, "no_session");
   return data as Person;
+}
+
+/** Per-person limits live in Postgres, so they hold across every server. */
+export async function allow(personId: string, action: string, max: number, seconds: number): Promise<boolean> {
+  const { data, error } = await db.rpc("allow_action", { p_person: personId, p_action: action, p_max: max, p_seconds: seconds });
+  if (error) throw error;
+  return data === true;
 }
