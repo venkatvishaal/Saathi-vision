@@ -1,0 +1,35 @@
+import "server-only";
+import { db } from "../db";
+
+export const TIMEOUT_MS = 12_000;
+
+export class ProviderError extends Error {
+  constructor(readonly reason: "daily_stop" | "failed", cause?: unknown) { super(reason, { cause }); }
+}
+
+/** The daily stop lives in Postgres, so it holds across every server. */
+export async function spend(provider: string, units: number, dailyCap: number): Promise<boolean> {
+  const { data, error } = await db.rpc("spend", { p_provider: provider, p_units: units, p_daily_cap: dailyCap });
+  if (error) throw error;
+  return data === true;
+}
+
+/** Spend, then call with a 12 second timeout; one retry. The caller picks the fallback. */
+export async function call<T>(provider: string, units: number, dailyCap: number, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    if (!(await spend(provider, units, dailyCap))) throw new ProviderError("daily_stop");
+    try {
+      return await fn(AbortSignal.timeout(TIMEOUT_MS));
+    } catch (e) {
+      if (attempt >= 1) throw new ProviderError("failed", e);
+    }
+  }
+}
+
+/** A short reason for the log: the provider's own error, never a key or her words. */
+export const why = (e: unknown) => {
+  const inner = e instanceof ProviderError && e.cause instanceof Error ? e.cause : e;
+  return `${(e as Error).message}: ${(inner as Error).message}`.slice(0, 300);
+};
+export const fakeProviders = () => process.env.PROVIDERS !== "real";
+export const cap = (name: string, fallback: number) => Number(process.env[name]) || fallback;

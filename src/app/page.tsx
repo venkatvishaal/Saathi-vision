@@ -1,8 +1,5 @@
+import { Saathi } from "./_founder/Saathi";
+
 export default function Home() {
-  return (
-    <main className="mx-auto max-w-md p-6">
-      <h1 className="text-3xl font-semibold text-cloth">Saathi-Vision</h1>
-      <p className="mt-2">The starter works. Phase A1 builds the first screen here.</p>
-    </main>
-  );
+  return <Saathi />;
 }

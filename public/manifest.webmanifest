@@ -1,0 +1,10 @@
+{
+  "name": "Saathi",
+  "short_name": "Saathi",
+  "description": "Talk about your business problem. Get the cause, and a person who can help.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#b3202a",
+  "lang": "ta"
+}
