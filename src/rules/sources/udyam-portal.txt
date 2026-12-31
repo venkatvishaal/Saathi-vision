@@ -1,0 +1,20 @@
+Important to Know, Udyam Registration Portal web page
+Passages are copied exactly. Only line breaks and repeated spaces were changed.
+
+[section "Must Follow"]
+Only Adhaar Number will be enough for registration.
+
+[section "Must Follow"]
+Having PAN and GSTIN (As per applicablity of CGST Act 2017 and as notified by the ministry of MSME vide S.O. 1055(E) dated 05th March 2021) is required for Udyam Registration with effect from 01.04.2021.
+
+[section "Register a Micro, Small and Medium Enterprise"]
+Any person who intends to establish a micro, small or medium enterprise may file Udyam Registration online in the Udyam Registration portal, based on self-declaration with no requirement to upload documents, papers, certificates or proof.
+
+[section "More on registration process"]
+Aadhaar number shall be required for Udyam Registration.
+
+[section "More on registration process"]
+The Aadhaar number shall be of the proprietor in the case of a proprietorship firm, of the managing partner in the case of a partnership firm and of a karta in the case of a Hindu Undivided Family (HUF).
+
+[section "More on registration process"]
+In case of a Company or a Limited Liability Partnership or a Cooperative Society or a Society or a Trust, the organisation or its authorised signatory shall provide its GSTIN and PAN along with its Aadhaar number.
