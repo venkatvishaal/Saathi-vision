@@ -10,3 +10,9 @@ supabase/.branches/
 test-results/
 playwright-report/
 content/private/
+docs/*
+!docs/ARCHITECTURE.md
+AGENTS.md
+CLAUDE.md
+START_HERE.md
+team/a/
