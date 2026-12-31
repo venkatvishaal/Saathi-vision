@@ -31,5 +31,5 @@ export const why = (e: unknown) => {
   const inner = e instanceof ProviderError && e.cause instanceof Error ? e.cause : e;
   return `${(e as Error).message}: ${(inner as Error).message}`.slice(0, 300);
 };
-export const fakeProviders = () => process.env.PROVIDERS !== "real";
+export const fakeProviders = () => process.env.PROVIDERS?.trim().toLowerCase() !== "real"; // a pasted value can carry a space or newline
 export const cap = (name: string, fallback: number) => Number(process.env[name]) || fallback;
