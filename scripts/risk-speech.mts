@@ -1,10 +1,12 @@
 // Risk test: Tamil speech to text and text to speech through Sarvam. Costs well under Rs 1 a run.
-// Run: npx tsx --env-file=.env.local scripts/risk-speech.mts [recording ...]
+// Run: npx tsx --env-file=.env.local scripts/risk-speech.mts [--stt-only] [recording ...]
 import { readFile, writeFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
 
 const key = process.env.SARVAM_API_KEY!;
-const files = process.argv.slice(2).length ? process.argv.slice(2) : ["content/private/recoring-1.mp4"];
+const args = process.argv.slice(2), sttOnly = args.includes("--stt-only");
+const paths = args.filter((a) => a !== "--stt-only");
+const files = paths.length ? paths : ["content/private/recoring-1.mp4"];
 const types: Record<string, string> = { ".webm": "audio/webm", ".mp4": "audio/mp4", ".m4a": "audio/mp4", ".wav": "audio/wav" };
 let ok = true;
 
@@ -23,7 +25,7 @@ for (const path of files) {
 }
 
 const sentence = "வணக்கம், நான் சாத்தி. உங்கள் தொழிலைப் பற்றி சொல்லுங்கள்.";
-for (const [codec, rate] of [["mp3", undefined], ["wav", 16000]] as const) {
+for (const [codec, rate] of sttOnly ? [] : [["mp3", undefined], ["wav", 16000]] as const) {
   const res = await fetch("https://api.sarvam.ai/text-to-speech", {
     method: "POST", signal: AbortSignal.timeout(30_000),
     headers: { "api-subscription-key": key, "content-type": "application/json" },
@@ -41,6 +43,6 @@ for (const [codec, rate] of [["mp3", undefined], ["wav", 16000]] as const) {
     ok = false;
   }
 }
-console.log(ok ? "PASS speech both ways" : "FAIL speech");
-console.log(`Sarvam used this run: 1 STT clip, TTS ${2 * sentence.length} characters`);
-process.exit(ok ? 0 : 1);
+console.log(ok ? `PASS speech ${sttOnly ? "to text" : "both ways"}` : "FAIL speech");
+console.log(`Sarvam used this run: ${files.length} STT clip(s), TTS ${sttOnly ? 0 : 2 * sentence.length} characters`);
+process.exitCode = ok ? 0 : 1; // not process.exit: on Windows it can abort while fetch handles close
