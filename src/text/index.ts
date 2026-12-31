@@ -13,3 +13,6 @@ export function t(lang: Lang, key: TextKey, vars: Record<string, string | number
     return v === undefined ? all : typeof v === "string" && isTextKey(v) ? texts[lang][v] : String(v);
   });
 }
+
+/** Whole paise to rupees for showing or saying, with Indian grouping (2,400 or 1,00,000). */
+export const rupees = (paise: number) => (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });

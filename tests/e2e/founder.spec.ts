@@ -66,3 +66,47 @@ test("keyboard alone, in English", async ({ page }) => {
   await tabTo("Tailoring"); await page.keyboard.press("Enter");
   await expect(page.getByText("Which town or district is your work in?")).toBeVisible();
 });
+
+for (const size of [{ width: 360, height: 780 }, { width: 1280, height: 800 }]) {
+  test(`typed worked example at ${size.width} px: the account shows a loss of Rs 5, then Rs 120`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto(base);
+    await page.getByRole("button", { name: "English" }).click();
+    await page.getByRole("button", { name: "I need help" }).click();
+    await page.getByRole("button", { name: "Type instead" }).click();
+    const box = page.getByLabel("Type your answer");
+    const send = async (text: string, next: RegExp) => {
+      await box.fill(text);
+      await page.getByRole("button", { name: "Send" }).click();
+      await expect(page.getByText(next).last()).toBeVisible();
+    };
+    // Each answer waits for Saathi's next line, as she would.
+    const tap = async (name: string, next: RegExp) => {
+      await page.getByRole("button", { name, exact: true }).click();
+      await expect(page.getByText(next).last()).toBeVisible();
+    };
+    await send("I need a loan for my pickles", /Is your work Food\?/);
+    await tap("Yes", /Which town or district/);
+    await send("Thanjavur", /let us look at your numbers/);
+    await tap("Let us start", /by the jar, by the kilo/);
+    await tap("By the jar", /What price do you sell one jar for\?/);
+    await page.getByRole("button", { name: "Type instead" }).click();
+    await send("90", /materials for one jar/);
+    await send("70", /packing for one jar/);
+    await send("9", /each month for rent/);
+    await send("2400", /How many do you sell/);
+    await send("150", /You lose 5 rupees each time\. A loan would add to this\./);
+
+    const book = page.getByRole("region", { name: "Your account" }); // the copy hidden at this width is not in the tree
+    await expect(book).toContainText("Full cost of one jar₹95");
+    await expect(book).toContainText("−₹5");
+    expect(await noSidewaysScroll(page)).toBe(true);
+    await page.screenshot({ path: `team/A/reports/phase-A2-account-${size.width}.png`, fullPage: true });
+
+    await page.getByRole("button", { name: "Fix the price first" }).click();
+    await expect(page.getByText(/Sell one jar for 120 rupees.*3,750 rupees a month/)).toBeVisible();
+    // Needs scripts/demo-stories.mts run once on this database.
+    await tap("No", /^A demo story\. I made lemon pickle/);
+    await tap("Hear another", /^A demo story\. I stitched blouses/);
+  });
+}

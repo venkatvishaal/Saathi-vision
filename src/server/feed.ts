@@ -1,5 +1,5 @@
 import "server-only";
-import type { AppState, FeedMessage } from "@/contracts";
+import type { AccountView, AppState, FeedMessage } from "@/contracts";
 import { isTextKey, t, type TextKey } from "@/text";
 import { db } from "./db";
 import type { Person } from "./session";
@@ -46,13 +46,14 @@ export async function getState(p: Person, after = 0): Promise<AppState> {
     me: { id: p.id, role: p.role, lang: p.lang, verified: p.verified, freeUntil: p.free_until, helpedCount: p.helped_count },
     step, choices: view?.choices(p.lang, data) ?? [], input: view?.input ?? "none",
     messages: (rows.data as Row[]).map((r) => toFeed(r, p)),
-    account: null, request: null, chat: null, offers: [],
+    account: data.check ? { unitName: t(p.lang, `unit_${String(data.unit)}` as TextKey), ...(data.check as Omit<AccountView, "unitName">) } : null,
+    request: null, chat: null, offers: [],
   };
 }
 
 function toFeed(r: Row, p: Person): FeedMessage {
   const { vars, ...data } = r.data as Data & { vars?: Record<string, string | number> };
-  const spoken = r.who === "saathi" && !!r.text_key;
+  const spoken = r.who === "saathi" && !!r.text_key && r.kind !== "account"; // the account is drawn, not read out
   return {
     id: r.id, who: r.who, kind: r.kind, original: r.body_original, data, at: r.created_at,
     text: r.text_key && isTextKey(r.text_key) ? t(p.lang, r.text_key, vars) : (r.body ?? ""),

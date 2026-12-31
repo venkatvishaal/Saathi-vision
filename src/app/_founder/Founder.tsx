@@ -4,7 +4,8 @@ import type { AppState, FeedMessage } from "@/contracts";
 import { t, type TextKey } from "@/text";
 import { useFeed, type Pending } from "./useFeed";
 import { useRecorder } from "./useRecorder";
-import { play, stopPlaying, unlock } from "./voice";
+import { AccountBook } from "@/ui/AccountBook";
+import { play, playAll, stopPlaying, unlock } from "./voice";
 
 const big = "min-h-14 w-full rounded border-2 border-ink px-4 text-left text-lg font-medium";
 
@@ -20,13 +21,13 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
   const { state, pending, notice, send } = useFeed(first, openKeyboard);
   const rec = useRecorder((clip) => void send({ clientId: crypto.randomUUID(), label: "", clip, failed: false }));
 
-  // Speak each new line from Saathi once. On reopening the page, old lines stay quiet.
+  // Speak each new line from Saathi once, in order. On reopening the page, old lines stay quiet.
   const spoken = useRef(fresh ? 0 : (first.messages.at(-1)?.id ?? 0));
   useEffect(() => {
-    const line = state.messages.findLast((m) => m.who === "saathi" && m.hasVoice);
-    if (!line || line.id <= spoken.current) return;
-    spoken.current = line.id;
-    if (sound) play(line.id, line.text, lang);
+    const lines = state.messages.filter((m) => m.who === "saathi" && m.hasVoice && m.id > spoken.current);
+    if (!lines.length) return;
+    spoken.current = lines.at(-1)!.id;
+    if (sound) playAll(lines, lang);
   }, [state.messages, sound, lang]);
 
   const current = state.messages.findLast((m) => m.who === "saathi");
@@ -52,12 +53,14 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
         </button>
       </header>
 
-      <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-8 min-[900px]:max-w-6xl">
+      <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-8 min-[900px]:grid min-[900px]:max-w-6xl min-[900px]:grid-cols-[1fr_24rem] min-[900px]:gap-8">
         <section aria-label={say("saathi")} className="flex flex-col gap-4 pt-4 min-[900px]:max-w-2xl">
           <ol className="flex flex-col gap-2 text-pencil">
             {earlier.map((m) => <Line key={m.id} m={m} lang={lang} who={say(m.who === "me" ? "you" : "saathi")} playLabel={say("play")} />)}
             {pending.map((p) => <PendingLine key={p.clientId} p={p} say={say} onRetry={() => void send(p)} />)}
           </ol>
+
+          {state.account && <div className="min-[900px]:hidden"><AccountBook account={state.account} lang={lang} /></div>}
 
           {current && (
             <div aria-live="polite" className="flex items-start gap-3 border-t border-rule pt-4">
@@ -67,6 +70,9 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
                   onClick={() => play(current.id, current.text, lang)}>{say("play")}</button>
               )}
             </div>
+          )}
+          {typeof current?.data.link === "string" && (
+            <a href={current.data.link} className={`${big} flex items-center`}>{say("loan_page")}</a>
           )}
 
           {state.choices.length > 0 && (
@@ -118,6 +124,7 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
             </>
           )}
         </section>
+        {state.account && <aside className="hidden pt-4 min-[900px]:block"><AccountBook account={state.account} lang={lang} /></aside>}
       </main>
     </div>
   );

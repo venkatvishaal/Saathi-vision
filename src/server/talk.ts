@@ -28,7 +28,7 @@ export async function takeTurn(p: Person, said: Said): Promise<AppState> {
   const choice = said.choice ? step.choices(p.lang, data).find((c) => c.id === said.choice) : undefined;
   if (said.choice && !choice) throw new HttpError(400, "bad_input");
   const text = said.text?.trim() || null;
-  const out = await step.handle({ text, choice: choice?.id ?? null, lang: p.lang }, data);
+  const out = await step.handle({ text, choice: choice?.id ?? null, lang: p.lang, spoken: !!said.voicePath }, data);
 
   // Save the step first: if another turn got in between, nothing is written and she can send again.
   const saved = await db.from("conversations")
@@ -37,11 +37,13 @@ export async function takeTurn(p: Person, said: Said): Promise<AppState> {
   if (saved.error) throw saved.error;
   if (!saved.data.length) throw new HttpError(409, "too_late");
 
-  const [changed] = await Promise.all([
+  const [changed, checked] = await Promise.all([
     out.person ? db.from("people").update(out.person).eq("id", p.id) : { error: null },
+    out.check ? db.from("checks").insert({ founder_id: p.id, ...out.check }) : { error: null },
     addMessage(p.id, { clientId: said.clientId, who: "me", body: choice?.label ?? text ?? "", original: said.original, voicePath: said.voicePath },
-      ...out.say.map((s) => ({ who: "saathi" as const, textKey: s.key, vars: s.vars }))),
+      ...out.say.map((s) => ({ who: "saathi" as const, kind: s.kind, textKey: s.key, vars: s.vars, data: s.data }))),
   ]);
   if (changed.error) throw changed.error;
+  if (checked.error) throw checked.error;
   return getState(p);
 }

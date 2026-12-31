@@ -33,9 +33,12 @@ const fakeFields: [RegExp, string][] = [
   [/farm|விவசாய/i, "farming"], [/shop|கடை/i, "retail"],
 ];
 function fakeJson(user: string) {
-  const words = user.replace(/<\/?words>/g, "");
+  const words = user.match(/<words>([\s\S]*)<\/words>/)?.[1] ?? user;
+  const digits = words.match(/-?\d+(\.\d+)?/)?.[0];
   return {
-    intent: "answer", number: null, field: fakeFields.find(([re]) => re.test(words))?.[1] ?? null,
+    intent: /^\s*(yes|ஆம்)(?![\p{L}\p{M}])/iu.test(words) ? "yes" : /^\s*(no|இல்லை)(?![\p{L}\p{M}])/iu.test(words) ? "no"
+      : /person|someone|bank|வங்கி/iu.test(words) ? "ask_person" : "answer",
+    number: digits === undefined ? null : Number(digits), field: fakeFields.find(([re]) => re.test(words))?.[1] ?? null,
     asked_for: /loan|கடன்/i.test(words) ? "money" : null, problem: /sell|விற்க/i.test(words) ? "customers" : null,
     is_local: null, place: null, summary_en: words.slice(0, 200),
   };

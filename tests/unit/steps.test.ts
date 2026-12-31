@@ -3,6 +3,7 @@ import { beforeEach, expect, test } from "vitest";
 import { POST as join } from "@/app/api/join/route";
 import { POST as say } from "@/app/api/say/route";
 import { POST as choose } from "@/app/api/choose/route";
+import { POST as voice } from "@/app/api/voice/route";
 
 const her = "11111111-1111-4111-8111-111111111111";
 let n = 0;
@@ -56,4 +57,119 @@ test("no field heard: buttons; a no reopens the buttons; only offered buttons ar
   await typed("I sell pickles");
   s = await tap("no");
   expect([s.step, s.choices.length]).toEqual(["FIELD", 13]);
+});
+
+// Meena: asks for a loan, sells pickles near Thanjavur. Every number below is from docs/API.md section 5.
+const spoken = async (words: string) => {
+  const form = new FormData();
+  form.append("clientId", id());
+  form.append("audio", new Blob([words], { type: "audio/webm" }), "clip");
+  return (await voice(new Request("http://test/api/voice", { method: "POST", body: form }))).json();
+};
+async function toNumbers(lang: "en" | "ta" = "en") {
+  await join(post({ role: "founder", lang }));
+  await typed("I need a loan for my pickles");
+  await typed("yes");
+  const s = await typed("Thanjavur");
+  expect(s.step).toBe("ASK_NUMBERS");
+  return s;
+}
+async function meena() {
+  await toNumbers();
+  await tap("start");
+  let s = await tap("jar");
+  expect([s.step, last(s)]).toEqual(["PRICE", "What price do you sell one jar for?"]);
+  for (const n of ["90", "70", "9", "2,400"]) s = await typed(n);
+  expect(s.step).toBe("UNITS");
+  return typed("150");
+}
+const ids = (s: { choices: { id: string }[] }) => s.choices.map((c) => c.id);
+
+test("typed worked example: she loses Rs 5 a jar, the sum is saved, and she may pick the bank person", async () => {
+  let s = await meena();
+  expect(s.step).toBe("CAUSE");
+  expect(last(s)).toBe("One jar costs you 95 rupees and you sell it for 90. You lose 5 rupees each time. A loan would add to this.");
+  expect(s.messages.at(-2)).toMatchObject({ kind: "account", hasVoice: false });
+  expect(s.account).toMatchObject({ unitName: "jar", input: { pricePaise: 9000, unitsPerMonth: 150 },
+    result: { fullCostPaise: 9500, perUnitPaise: -500, suggestedPricePaise: 12000 } });
+  expect(fake.db.tables.checks).toEqual([expect.objectContaining({ founder_id: her, cause: "BELOW_COST" })]);
+  expect(s.choices.map((c: { label: string }) => c.label)).toEqual(["Fix the price first", "Talk to a bank person"]);
+  s = await tap("person");
+  expect([s.step, last(s)]).toEqual(["PERSON_YES", expect.stringMatching(/^Shall I ask up to 3 people/)]);
+});
+
+test("a spoken number is read back and used only after a yes; 'no, 95' replaces it", async () => {
+  await toNumbers(); await tap("start"); await tap("jar");
+  let s = await spoken("90");
+  expect([s.step, last(s), ids(s)]).toEqual(["PRICE", "ninety rupees. Is that right?", ["yes", "no", "skip"]]);
+  s = await spoken("no, 95");
+  expect([s.step, last(s)]).toEqual(["PRICE", "ninety-five rupees. Is that right?"]);
+  s = await spoken("no");
+  expect([s.step, last(s), ids(s)]).toEqual(["PRICE", "What price do you sell one jar for?", ["skip"]]);
+  await spoken("90");
+  s = await tap("yes");
+  expect(s.step).toBe("MATERIAL");
+  expect(fake.db.tables.conversations![0]!.data).toMatchObject({ numbers: { price: 9000 }, pending: null });
+});
+
+test("Tamil read-back says the number in Tamil words", async () => {
+  await toNumbers("ta"); await tap("start"); await tap("jar");
+  expect(last(await spoken("2400"))).toBe("இரண்டாயிரத்து நானூறு ரூபாய். சரியா?");
+});
+
+test("a negative, zero units and a number in words typed are refused or read back", async () => {
+  await toNumbers(); await tap("start"); await tap("jar");
+  let s = await typed("minus -5");
+  expect([s.step, last(s)]).toEqual(["PRICE", "That cannot be below zero. Please say it again."]);
+  s = await typed("it is about 90 rupees"); // the AI read it, so she confirms it
+  expect(last(s)).toBe("ninety rupees. Is that right?");
+  for (const n of ["yes", "70", "9", "2400"]) s = await typed(n);
+  s = await typed("0");
+  expect([s.step, last(s)]).toEqual(["UNITS", "Please say at least one."]);
+});
+
+test("she may skip the numbers: a loan question gets the loan page", async () => {
+  await toNumbers();
+  const s = await tap("skip");
+  expect(s.step).toBe("SOLVED");
+  expect(s.messages.at(-1)).toMatchObject({ data: { link: "/loan" } });
+  expect(fake.db.tables.checks ?? []).toHaveLength(0);
+});
+
+test("fix the price: Rs 120 and 3,750 a month; yes means she tries it", async () => {
+  await meena();
+  let s = await tap("fix");
+  expect([s.step, last(s)]).toEqual(["SOLVED",
+    "Sell one jar for 120 rupees. If you keep selling 150 a month, you make 3,750 rupees a month. Did this solve your problem?"]);
+  s = await typed("yes");
+  expect([s.step, s.input]).toEqual(["TRYING", "none"]);
+});
+
+const story = (id: string, o: Record<string, unknown>) => ({ id, helper_id: null, kind: "story", field: "food", problem: "pricing",
+  stage: "running", text_en: `Story ${id}.`, text_ta: `கதை ${id}.`, teller_name: null, worked_count: 0, is_demo: true, approved: true, ...o });
+
+test("no after the fix: stories in order, a skipped story never comes back, then a person", async () => {
+  await meena();
+  fake.db.tables.stories = [story("a", {}), story("b", { field: "crafts" }), story("l", { kind: "lesson", problem: "customers" }),
+    story("u", { approved: false }), story("x", { field: "crafts", problem: "staff" })];
+  await tap("fix");
+  let s = await typed("no");
+  expect([s.step, last(s), ids(s)]).toEqual(["STORY", "A demo story. Story a. Would you try this?", ["try", "another", "person"]]);
+  expect(s.messages.at(-1)).toMatchObject({ kind: "story", hasVoice: true, data: { storyId: "a", isDemo: true } });
+  const seen = ["a"];
+  for (let i = 0; i < 2; i++) seen.push((s = await tap("another")).messages.at(-1).data.storyId);
+  expect(seen).toEqual(["a", "b", "l"]);
+  s = await tap("another");
+  expect([last(s), ids(s)]).toEqual(["I have no more stories for this yet. Shall I find a person for you?", ["person"]]);
+  s = await tap("person");
+  expect(s.step).toBe("PERSON_YES");
+});
+
+test("trying a story keeps which one", async () => {
+  await meena();
+  fake.db.tables.stories = [story("a", {})];
+  await tap("fix"); await typed("no");
+  const s = await tap("try");
+  expect(s.step).toBe("TRYING");
+  expect(fake.db.tables.conversations![0]!.data).toMatchObject({ tried_story: "a" });
 });

@@ -47,6 +47,8 @@ export function fakeDb() {
       select: () => q,
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), q),
       gt: (c: string, v: number) => (filters.push((r) => (r[c] as number) > v), q),
+      // Only the "a.eq.x,b.eq.y" form that src/server uses.
+      or: (s: string) => (filters.push((r) => s.split(",").some((p) => { const [c, , v] = p.split("."); return String(r[c!]) === v; })), q),
       order: (c: string) => ((orderBy = c), q),
       limit: (n: number) => ((limit = n), q),
       insert: (p: Row | Row[]) => ((op = "insert"), (payload = p), q),

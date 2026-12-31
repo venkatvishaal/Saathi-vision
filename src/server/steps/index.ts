@@ -1,12 +1,19 @@
 import "server-only";
-import { Field, type AppState, type Choice, type Lang } from "@/contracts";
-import { t, type TextKey } from "@/text";
-import { understand } from "../understand";
+import { CheckInput, Field, HelpKind, Problem, type AppState, type Cause, type CheckResult, type Choice, type FeedMessage, type Lang,
+  type Story } from "@/contracts";
+import { findCause, numberInWords, runCheck } from "@/rules";
+import { pickStory } from "@/stories";
+import { rupees, t, type TextKey } from "@/text";
+import { db } from "../db";
+import { isPlainNumber, understand } from "../understand";
 
 export type Data = Record<string, unknown>;
-export interface Turn { text: string | null; choice: string | null; lang: Lang }
-export interface Said { key: TextKey; vars?: Record<string, string | number> }
-export interface Outcome { step: string; data: Data; say: Said[]; person?: { field?: Field; district?: string } }
+export interface Turn { text: string | null; choice: string | null; lang: Lang; spoken: boolean }
+export interface Said { key: TextKey; vars?: Record<string, string | number>; kind?: FeedMessage["kind"]; data?: Data }
+export interface Outcome {
+  step: string; data: Data; say: Said[]; person?: { field?: Field; district?: string };
+  check?: { input: CheckInput; result: CheckResult; cause: Cause["code"] };
+}
 export interface Step {
   input: AppState["input"];
   choices: (lang: Lang, data: Data) => Choice[];
@@ -14,14 +21,134 @@ export interface Step {
 }
 
 const fieldKey = (f: Field) => `field_${f}` as TextKey;
-const yesNo = (lang: Lang): Choice[] => [{ id: "yes", label: t(lang, "yes") }, { id: "no", label: t(lang, "no") }];
+const pick = (lang: Lang, ...list: [string, TextKey][]): Choice[] => list.map(([id, key]) => ({ id, label: t(lang, key) }));
+const yesNo = (lang: Lang) => pick(lang, ["yes", "yes"], ["no", "no"]);
 const fieldButtons = (lang: Lang): Choice[] => Field.options.map((f) => ({ id: f, label: t(lang, fieldKey(f)) }));
 // Short yes and no are read by code, so they need no AI call.
 const plainYes = /^\s*(yes|yeah|ok|ஆம்|ஆமா|ஆமாம்|சரி|ஆம் சரி)\s*[.!]?\s*$/iu;
 const plainNo = /^\s*(no|nope|இல்லை|இல்ல|வேண்டாம்)\s*[.!]?\s*$/iu;
+const plainAnswer = (text: string | null) => (text && plainYes.test(text) ? "yes" : text && plainNo.test(text) ? "no" : null);
+
+/** Her tap, a plain yes or no, or else what the AI form says she meant (yes, no, ask_person...). */
+async function heard(turn: Turn, question: string): Promise<string | null> {
+  const plain = turn.choice ?? plainAnswer(turn.text);
+  if (plain || !turn.text) return plain;
+  return (await understand(turn.text, turn.lang, question))?.intent ?? null;
+}
 
 function toPlace(field: Field, data: Data): Outcome {
   return { step: "PLACE", data: { ...data, field }, say: [{ key: "ask_place" }], person: { field } };
+}
+
+// ---- Her numbers. A typed number is used at once; a spoken one, or one the AI read from words, only after her yes.
+type NumKey = "price" | "material" | "packaging" | "monthly" | "units";
+const NUMBERS: { step: string; key: NumKey; ask: TextKey; max: number }[] = [ // max is in paise, or units for "units"
+  { step: "PRICE", key: "price", ask: "ask_price", max: 1_000_000_000 },
+  { step: "MATERIAL", key: "material", ask: "ask_material", max: 1_000_000_000 },
+  { step: "PACKAGING", key: "packaging", ask: "ask_packaging", max: 1_000_000_000 },
+  { step: "MONTHLY", key: "monthly", ask: "ask_monthly", max: 10_000_000_000 },
+  { step: "UNITS", key: "units", ask: "ask_units", max: 1_000_000 },
+];
+const UNITS = ["jar", "kilo", "customer"] as const;
+const unitOf = (data: Data) => `unit_${String(data.unit)}` as TextKey;
+const question = (n: (typeof NUMBERS)[number], data: Data): Said => ({ key: n.ask, vars: { unit: unitOf(data) } });
+
+function numberStep(i: number): Step {
+  const n = NUMBERS[i]!, isCount = n.key === "units";
+  return {
+    input: "number",
+    choices: (lang, data) => [...(typeof data.pending === "number" ? yesNo(lang) : []), ...pick(lang, ["skip", "skip"])],
+    async handle(turn, data) {
+      const stay = (say: Said, pending: number | null = null): Outcome => ({ step: n.step, data: { ...data, pending }, say: [say] });
+      const accept = (value: number) => {
+        const next = { ...data, pending: null, numbers: { ...(data.numbers as Data), [n.key]: value } };
+        const after = NUMBERS[i + 1];
+        return after ? { step: after.step, data: next, say: [question(after, next)] } : afterNumbers(next, turn.lang);
+      };
+      if (turn.choice === "skip") return afterNumbers({ ...data, pending: null, numbers: null }, turn.lang);
+      const pending = typeof data.pending === "number" ? data.pending : null;
+      const plain = turn.choice ?? plainAnswer(turn.text);
+      if (pending !== null && plain === "yes") return accept(pending);
+
+      const digits = turn.text && isPlainNumber(turn.text) ? Number(turn.text.replace(/[^\d.]/g, "")) : null;
+      const form = digits === null && !plain && turn.text ? await understand(turn.text, turn.lang, t("en", n.ask, { unit: unitOf(data) })) : null;
+      if (pending !== null && form?.intent === "yes" && form.number === null) return accept(pending);
+      const said = digits ?? form?.number ?? null;
+      if (said === null) return stay(pending !== null && (plain === "no" || form?.intent === "no") ? question(n, data) : { key: "say_number" });
+      if (said < 0) return stay({ key: "no_minus" });
+      const value = Math.round(isCount ? said : said * 100);
+      if (isCount && value < 1) return stay({ key: "need_one" });
+      if (value > n.max) return stay({ key: "too_big" });
+      if (digits !== null && !turn.spoken) return accept(value);
+      // "no, ninety" lands here too: the new value replaces the old one and is read back.
+      return stay({ key: isCount ? "read_back_count" : "read_back", vars: { amount: numberInWords(isCount ? value : value / 100, turn.lang) } }, value);
+    },
+  };
+}
+
+/** Code works out the sum and the cause from her confirmed numbers only. */
+async function afterNumbers(data: Data, lang: Lang): Promise<Outcome> {
+  const asked = HelpKind.safeParse(data.asked_for).data ?? null;
+  const n = data.numbers as Record<NumKey, number> | null;
+  if (!n) return help(findCause(null, null, asked), data, lang, []);
+  const input = CheckInput.parse({ pricePaise: n.price, materialPaise: n.material, packagingPaise: n.packaging,
+    monthlyFixedPaise: n.monthly, unitsPerMonth: n.units, loanPaise: null, loanMonths: 36 });
+  const result = runCheck(input), cause = findCause(result, input.pricePaise, asked), unit = unitOf(data);
+  const next = { ...data, check: { input, result } };
+  const check = { input, result, cause: cause.code };
+  const book: Said = { key: "account", kind: "account" };
+  if (cause.problem !== "pricing")
+    return { ...(await help(cause, next, lang, [book, { key: "cause_fine", vars: { profit: rupees(result.monthlyProfitPaise) } }])), check };
+  const line: Said = cause.code === "THIN_MARGIN"
+    ? { key: "cause_thin", vars: { unit, gain: rupees(result.perUnitPaise) } }
+    : { key: asked === "money" ? "cause_loss_loan" : "cause_loss",
+        vars: { unit, cost: rupees(result.fullCostPaise), price: rupees(input.pricePaise), loss: rupees(-result.perUnitPaise) } };
+  return { step: "CAUSE", data: { ...next, cause: cause.code, help_kind: cause.kind, story_problem: "pricing" }, say: [book, line], check };
+}
+
+async function help(cause: Cause, data: Data, lang: Lang, before: Said[]): Promise<Outcome> {
+  const problem = cause.code === "AS_ASKED" ? (Problem.safeParse(data.problem).data ?? cause.problem) : cause.problem;
+  const next = { ...data, cause: cause.code, help_kind: cause.kind, story_problem: problem };
+  if (cause.kind === "money") return { step: "SOLVED", data: next, say: [...before, { key: "help_money", data: { link: "/loan" } }] };
+  if (cause.kind === "advice") return toStory(next, lang, before);
+  return { step: "HELP", data: next, say: [...before, { key: "help_honest" }] }; // marketing, licences, product
+}
+
+async function fixPrice(data: Data, lang: Lang): Promise<Outcome> {
+  const { input, result } = data.check as { input: CheckInput; result: CheckResult };
+  const unit = unitOf(data), price = result.suggestedPricePaise;
+  if (price === null) return toStory(data, lang, [{ key: "help_thin", vars: { unit } }]);
+  const after = runCheck({ ...input, pricePaise: price });
+  return { step: "SOLVED", data: { ...data, new_price: price }, say: [{ key: "help_price",
+    vars: { unit, price: rupees(price), units: input.unitsPerMonth.toLocaleString("en-IN"), profit: rupees(after.monthlyProfitPaise) } }] };
+}
+
+const toPerson = (data: Data): Outcome =>
+  ({ step: "PERSON_YES", data: { ...data, person_kind: data.asked_for === "money" || data.help_kind === "money" ? "money" : "advice" },
+    say: [{ key: "ask_connect" }] });
+const trying = (data: Data): Outcome => ({ step: "TRYING", data, say: [{ key: "trying" }] });
+
+// ---- Stories: the database finds the candidates, C's pickStory decides.
+interface StoryRow { id: string; helper_id: string | null; kind: Story["kind"]; field: Field; problem: Story["problem"]; stage: Story["stage"];
+  text_en: string; text_ta: string; teller_name: string | null; worked_count: number; is_demo: boolean }
+
+async function toStory(data: Data, lang: Lang, before: Said[]): Promise<Outcome> {
+  const problem = Problem.safeParse(data.story_problem).data ?? Problem.safeParse(data.problem).data ?? "growth";
+  const field = Field.safeParse(data.field).data ?? null;
+  const skipIds = (data.skip_ids as string[] | undefined) ?? [];
+  const q = db.from("stories").select("id, helper_id, kind, field, problem, stage, text_en, text_ta, teller_name, worked_count, is_demo")
+    .eq("approved", true);
+  // Both values are checked enums, so they are safe inside the filter.
+  const { data: rows, error } = await (field ? q.or(`problem.eq.${problem},field.eq.${field}`) : q.eq("problem", problem))
+    .order("worked_count", { ascending: false }).limit(50);
+  if (error) throw error;
+  const stories = (rows as StoryRow[]).map((r): Story => ({ id: r.id, helperId: r.helper_id, kind: r.kind, field: r.field, problem: r.problem,
+    stage: r.stage, textEn: r.text_en, textTa: r.text_ta, tellerName: r.teller_name, workedCount: r.worked_count, isDemo: r.is_demo }));
+  const hit = pickStory(stories, { problem, field, skipIds });
+  if (!hit) return { step: "STORY", data: { ...data, story_id: null }, say: [...before, { key: "no_story" }] };
+  const s = hit.story;
+  return { step: "STORY", data: { ...data, story_id: s.id }, say: [...before, { key: s.isDemo ? "story_line_demo" : "story_line", kind: "story",
+    vars: { text: lang === "ta" ? s.textTa : s.textEn }, data: { storyId: s.id, isDemo: s.isDemo, reason: hit.reason } }] };
 }
 
 /** One entry per step. Code decides where she goes next; the AI only fills the form. */
@@ -44,7 +171,7 @@ export const steps: Record<string, Step> = {
     async handle(turn, data) {
       const guess = Field.safeParse(data.field_guess);
       if (guess.success) {
-        const plain = turn.choice ?? (turn.text && (plainYes.test(turn.text) ? "yes" : plainNo.test(turn.text) ? "no" : null));
+        const plain = turn.choice ?? plainAnswer(turn.text);
         const form = plain ? null : await understand(turn.text ?? "", turn.lang, t("en", "check_field", { field: fieldKey(guess.data) }));
         if (form?.field && form.field !== guess.data) return toPlace(form.field, data); // "no, I do tailoring"
         const answer = plain ?? form?.intent;
@@ -71,4 +198,88 @@ export const steps: Record<string, Step> = {
       return { step: "ASK_NUMBERS", data: { ...data, district }, say: [{ key: "ask_numbers" }], person: { district } };
     },
   },
+
+  ASK_NUMBERS: {
+    input: "talk", choices: (lang) => pick(lang, ["start", "start_numbers"], ["skip", "skip"]),
+    async handle(turn, data) {
+      const a = await heard(turn, t("en", "ask_numbers"));
+      if (a === "start" || a === "yes") return { step: "UNIT", data, say: [{ key: "ask_unit" }] };
+      if (a === "skip" || a === "no") return afterNumbers({ ...data, numbers: null }, turn.lang);
+      return { step: "ASK_NUMBERS", data, say: [{ key: "pick_one" }] };
+    },
+  },
+
+  UNIT: {
+    input: "talk", choices: (lang) => pick(lang, ["jar", "by_jar"], ["kilo", "by_kilo"], ["customer", "by_customer"]),
+    async handle(turn, data) {
+      // Read by code: the three words are few, so no AI call.
+      const words = turn.text ?? "";
+      const unit = UNITS.find((u) => u === turn.choice) ?? (/jar|bottle|ஜாடி|பாட்டில்/iu.test(words) ? "jar"
+        : /kilo|kg|கிலோ/iu.test(words) ? "kilo" : /customer|plate|வாடிக்கை/iu.test(words) ? "customer" : null);
+      if (!unit) return { step: "UNIT", data, say: [{ key: "pick_one" }] };
+      const next = { ...data, unit, numbers: {}, pending: null };
+      return { step: "PRICE", data: next, say: [question(NUMBERS[0]!, next)] };
+    },
+  },
+
+  ...Object.fromEntries(NUMBERS.map((n, i) => [n.step, numberStep(i)])),
+
+  CAUSE: {
+    input: "talk",
+    choices: (lang, data) => pick(lang, ["fix", "fix_price"], ["person", data.asked_for === "money" ? "bank_person" : "founder_person"]),
+    async handle(turn, data) {
+      const a = await heard(turn, `${t("en", "fix_price")}, or talk to a person?`);
+      if (a === "person" || a === "ask_person") return toPerson(data); // her choice wins, even after a loss
+      if (a === "fix" || a === "yes") return fixPrice(data, turn.lang);
+      return { step: "CAUSE", data, say: [{ key: "pick_one" }] };
+    },
+  },
+
+  HELP: {
+    input: "talk", choices: (lang) => pick(lang, ["person", "founder_person"], ["not_now", "not_now"]),
+    async handle(turn, data) {
+      const a = await heard(turn, t("en", "help_honest"));
+      if (a === "person" || a === "ask_person" || a === "yes") return toPerson(data);
+      if (a === "not_now" || a === "no") return toStory(data, turn.lang, []);
+      return { step: "HELP", data, say: [{ key: "pick_one" }] };
+    },
+  },
+
+  SOLVED: {
+    input: "talk", choices: yesNo,
+    async handle(turn, data) {
+      const a = await heard(turn, t("en", "ask_solved"));
+      if (a === "yes") return trying(data);
+      if (a === "no") return toStory(data, turn.lang, []);
+      if (a === "ask_person") return toPerson(data);
+      return { step: "SOLVED", data, say: [{ key: "ask_solved" }] };
+    },
+  },
+
+  STORY: {
+    input: "talk",
+    choices: (lang, data) => data.story_id
+      ? pick(lang, ["try", "try_this"], ["another", "another"], ["person", "talk_someone"]) : pick(lang, ["person", "talk_someone"]),
+    async handle(turn, data) {
+      const a = await heard(turn, "Would you try what this founder did?");
+      if (a === "person" || a === "ask_person" || (!data.story_id && a === "yes")) return toPerson(data);
+      if (data.story_id && (a === "try" || a === "yes")) return trying({ ...data, tried_story: data.story_id });
+      if (data.story_id && (a === "another" || a === "no"))
+        return toStory({ ...data, skip_ids: [...((data.skip_ids as string[] | undefined) ?? []), data.story_id] }, turn.lang, []);
+      return { step: "STORY", data, say: [{ key: "pick_one" }] };
+    },
+  },
+
+  // shortcut: A3 replaces this with the real request to helpers.
+  PERSON_YES: {
+    input: "talk", choices: yesNo,
+    async handle(turn, data) {
+      const a = await heard(turn, t("en", "ask_connect"));
+      if (a === "yes") return { step: "PERSON_YES", data, say: [{ key: "connect_soon" }] };
+      if (a === "no") return toStory(data, turn.lang, []);
+      return { step: "PERSON_YES", data, say: [{ key: "ask_connect" }] };
+    },
+  },
+
+  TRYING: { input: "none", choices: () => [], handle: async (_turn, data) => ({ step: "TRYING", data, say: [] }) },
 };
