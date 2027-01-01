@@ -1,0 +1,6 @@
+/* One A4 page. Kept here so it changes no other page. */
+@page { size: A4; margin: 10mm; }
+
+@media print {
+  .sheet { font-size: 9.5pt; line-height: 1.35; }
+}
