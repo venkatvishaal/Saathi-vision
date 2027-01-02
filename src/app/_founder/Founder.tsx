@@ -13,7 +13,7 @@ import { play, playAll, stopPlaying, unlock } from "./voice";
 
 const big = "min-h-14 w-full rounded border-2 border-ink px-4 py-2 text-left text-lg leading-snug font-medium active:bg-rule disabled:opacity-50";
 
-export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
+export function Founder({ first, fresh, opening }: { first: AppState; fresh: boolean; opening?: string }) {
   const lang = first.me.lang;
   const say = (k: TextKey, vars?: Record<string, string | number>) => t(lang, k, vars);
   const [typing, setTyping] = useState(false);
@@ -27,8 +27,16 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
   const { state, pending, notice, setNotice, send, take, refresh } = useFeed(first, openKeyboard);
   const rec = useRecorder((clip) => void send({ clientId: crypto.randomUUID(), label: "", clip, failed: false }));
 
-  // Speak each new line from Saathi once, in order. On reopening the page, old lines stay quiet.
-  const spoken = useRef(fresh ? 0 : (first.messages.at(-1)?.id ?? 0));
+  // What she tapped on the opening is her first message, sent once like any other.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!opening || opened.current) return;
+    opened.current = true;
+    void send({ clientId: crypto.randomUUID(), label: opening, text: opening, failed: false });
+  }, [opening, send]);
+
+  // Speak each new line from Saathi once, in order. On reopening the page, old lines stay quiet, and so does the hello she has already answered.
+  const spoken = useRef(fresh && !opening ? 0 : (first.messages.at(-1)?.id ?? 0));
   useEffect(() => {
     const lines = state.messages.filter((m) => m.who !== "me" && m.hasVoice && m.id > spoken.current);
     if (!lines.length) return;
