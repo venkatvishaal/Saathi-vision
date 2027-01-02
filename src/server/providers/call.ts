@@ -14,14 +14,15 @@ export async function spend(provider: string, units: number, dailyCap: number): 
   return data === true;
 }
 
-/** Spend, then call with a 12 second timeout; one retry. The caller picks the fallback. */
-export async function call<T>(provider: string, units: number, dailyCap: number, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+/** Spend, then call with a 12 second timeout; one retry, unless the caller wants it quicker. The caller picks the fallback. */
+export async function call<T>(provider: string, units: number, dailyCap: number, fn: (signal: AbortSignal) => Promise<T>,
+  { timeoutMs = TIMEOUT_MS, tries = 2 } = {}): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     if (!(await spend(provider, units, dailyCap))) throw new ProviderError("daily_stop");
     try {
-      return await fn(AbortSignal.timeout(TIMEOUT_MS));
+      return await fn(AbortSignal.timeout(timeoutMs));
     } catch (e) {
-      if (attempt >= 1) throw new ProviderError("failed", e);
+      if (attempt >= tries - 1) throw new ProviderError("failed", e);
     }
   }
 }

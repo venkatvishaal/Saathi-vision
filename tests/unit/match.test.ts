@@ -38,6 +38,20 @@ test("a real money need goes to a bank person, else to people whose story is abo
   expect(ids(rankHelpers([plain, lent], money))).toEqual(["lent"]);
 });
 
+test("a checked profile counts like a story, from any country, and every line of work counts", () => {
+  const abroad = helper("abroad", { country: "UAE", field: "digital", sectors: ["food", "digital"], solved: ["pricing"] });
+  expect(rankHelpers([helper("near", { years: 30 }), abroad], want()).map((h) => [h.id, h.why])).toEqual([["abroad", ["same_field", "solved"]]]);
+});
+
+test("a profession that covers the problem is asked, and finance people also answer money questions", () => {
+  const seller = helper("seller", { work_kind: "marketing", field: null }), books = helper("books", { work_kind: "finance", field: null }),
+    partner = helper("partner", { work_kind: "cofounder" }), plain = helper("plain", { work_kind: "other" });
+  const all = [seller, books, partner, plain];
+  expect(rankHelpers(all, want({ problem: "customers" })).map((h) => [h.id, h.why])).toEqual([["partner", ["same_field"]], ["seller", ["profession"]]]);
+  expect(ids(rankHelpers(all, want()))).toEqual(["partner", "books"]);
+  expect(ids(rankHelpers(all, want({ kind: "money", problem: "money" })))).toEqual(["books"]);
+});
+
 test("a local question puts her district first inside the group", () => {
   const far = helper("a", { years: 10 }), near = helper("b", { field: "farming", district: " madurai " });
   expect(ids(rankHelpers([far, near], want({ isLocal: true })))).toEqual(["b", "a"]);

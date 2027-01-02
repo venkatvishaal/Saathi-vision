@@ -12,14 +12,14 @@ A first-time founder often asks for a loan when her price is below her cost. Adv
 ## How it works
 1. She opens a link and speaks, in Tamil or English. No password, no app store.
 2. Code checks her numbers and finds the cause.
-3. She hears a story from a founder with the same problem.
-4. If she needs more, she is connected live to a verified helper. Each speaks her own language.
+3. She hears short steps drawn from approved founder stories, then a story close to her problem.
+4. If she needs more, she is connected live to a verified helper who solved that problem, from any country. Each speaks her own language.
 5. On day 5 Saathi asks whether it worked.
 
 The system design is in `docs/ARCHITECTURE.md`.
 
 ## Where generative AI is used
-Gemini turns free speech into a small checked form. Sarvam handles speech and translation. Sums, causes, matches and scheme rules are plain code, so no figure is made up.
+Gemini turns free speech into a small checked form, sorts a helper's experience into kinds of business and problems solved, and words short steps from approved founder stories. Sarvam handles speech and translation. Sums, causes, matches and scheme rules are plain code, so no figure is made up.
 
 **Measured accuracy (2 January 2027):** the right kind of help on 14 of 15 held-back problems (93.3%), run once after the prompt was fixed. On the 35 problems used to tune the prompt it was 17 before and 35 after. We wrote all 50 ourselves, in English and Tamil, so they are synthetic and the set is small. Every case and miss is in `eval/`.
 

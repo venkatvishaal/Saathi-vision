@@ -108,7 +108,8 @@ for (const size of [{ width: 360, height: 780 }, { width: 1280, height: 800 }]) 
     await page.getByRole("button", { name: "Fix the price first" }).click();
     await expect(page.getByText(/Sell one jar for 120 rupees.*3,750 rupees a month/)).toBeVisible();
     // Needs scripts/demo-stories.mts run once on this database.
-    await tap("No", /^A demo story\. I made lemon pickle/);
+    await tap("No", /^From 3 stories, some of them demo stories, try this\. 1\. Write down/);
+    await tap("Hear a story", /^A demo story\. I made lemon pickle/);
     await tap("Hear another", /^A demo story\. I stitched blouses/);
   });
 }

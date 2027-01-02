@@ -1,5 +1,6 @@
 import type { TeamState } from "@/contracts";
 import { db } from "@/server/db";
+import { profileOf } from "@/server/feed";
 import { route } from "@/server/http";
 import { dailyCaps } from "@/server/providers/call";
 import { requireTeam } from "@/server/session";
@@ -10,7 +11,7 @@ export function GET(req: Request) {
     requireTeam(req);
     const newest = { ascending: false }, one = (table: string) => ({ referencedTable: table });
     const [helpers, stories, founders, usage] = await Promise.all([
-      db.from("people").select("id, display_name, work_kind, field, district, verified, is_demo").eq("role", "helper")
+      db.from("people").select("id, display_name, work_kind, field, district, country, years, profession, role_played, experience, sectors, solved, verified, is_demo").eq("role", "helper")
         .order("created_at", newest).limit(200),
       db.from("stories").select("id, helper_id, kind, field, problem, stage, text_en, text_ta, teller_name, worked_count, is_demo, approved")
         .order("created_at", newest).limit(200),
@@ -27,7 +28,7 @@ export function GET(req: Request) {
       checks: { cause: TeamState["founders"][number]["cause"] }[]; requests: { status: string }[]; followups: { outcome: string | null; simulated: boolean }[] };
     return {
       helpers: helpers.data!.map((h) => ({ id: h.id, name: h.display_name, workKind: h.work_kind, field: h.field, district: h.district,
-        verified: h.verified, isDemo: h.is_demo })),
+        verified: h.verified, isDemo: h.is_demo, country: h.country, years: h.years, profile: profileOf(h) })),
       stories: stories.data!.map((s) => ({ id: s.id, helperId: s.helper_id, kind: s.kind, field: s.field, problem: s.problem, stage: s.stage,
         textEn: s.text_en, textTa: s.text_ta, tellerName: s.teller_name, workedCount: s.worked_count, isDemo: s.is_demo, approved: s.approved })),
       founders: (founders.data as unknown as Founder[]).map((f) => ({ id: f.id, field: f.field, district: f.district,

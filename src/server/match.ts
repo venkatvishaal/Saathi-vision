@@ -1,16 +1,17 @@
 import "server-only";
-import type { Field, Lang, Problem } from "@/contracts";
+import type { Field, HelperKind, Lang, Problem } from "@/contracts";
 import { db } from "./db";
 
 export interface Candidate {
   id: string; lang: Lang; work_kind: string; field: string | null; district: string | null; state: string | null; country: string | null;
   years: number; asked_count: number; helped_count: number; stories?: { problem: string; approved: boolean }[] | null;
+  sectors?: string[] | null; solved?: string[] | null; // confirmed by her, checked by the team
 }
 export interface Want {
   kind: "money" | "advice"; field: Field | null; problem: Problem | null; isLocal: boolean;
   district: string | null; state: string | null; country: string | null;
 }
-export type Why = "same_field" | "related_field" | "solved" | "similar" | "near" | "experienced";
+export type Why = "same_field" | "related_field" | "solved" | "similar" | "profession" | "near" | "experienced";
 export interface Picked { id: string; lang: Lang; why: Why[]; asked: number }
 
 const RELATED: [Field, Field][] = [["food", "farming"], ["food", "retail"], ["tailoring", "crafts"], ["tailoring", "beauty"], ["repair", "manufacturing"]];
@@ -19,13 +20,18 @@ export const related = (f: Field): Field[] => RELATED.flatMap(([a, b]) => (a ===
 // Problems close enough that solving one helps with the other.
 const SIMILAR: [Problem, Problem][] = [["pricing", "money"], ["pricing", "competition"], ["pricing", "suppliers"], ["customers", "competition"],
   ["customers", "growth"], ["money", "growth"], ["suppliers", "quality"], ["staff", "family_time"], ["staff", "growth"]];
-const similar = (a: string, b: string) => SIMILAR.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+export const similar = (a: string, b: string) => SIMILAR.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+
+export const similarTo = (p: Problem): Problem[] => SIMILAR.flatMap(([x, y]) => (x === p ? [y] : y === p ? [x] : []));
+
+// What a profession knows without having run such a business.
+const KNOWS: Partial<Record<HelperKind, Problem[]>> = { marketing: ["customers", "competition", "growth"], finance: ["pricing", "money"] };
 
 /** One query: verified helpers who are free now and not in an open chat. rankHelpers decides who fits. */
 export async function findHelpers(): Promise<Candidate[]> {
   // shortcut: reads at most 200 free helpers, in no set order; filter by problem in the query when more are free at once.
   const { data, error } = await db.from("people")
-    .select("id, lang, work_kind, field, district, state, country, years, asked_count, helped_count, stories(problem, approved), chats!chats_helper_id_fkey(id)")
+    .select("id, lang, work_kind, field, district, state, country, years, asked_count, helped_count, sectors, solved, stories(problem, approved), chats!chats_helper_id_fkey(id)")
     .eq("role", "helper").eq("verified", true).gt("free_until", new Date().toISOString())
     .is("chats.ended_at", null).is("chats", null) // keep only open chats, then only people with none
     .limit(200);
@@ -46,25 +52,29 @@ const distance = (c: Candidate, w: Want) =>
   same(c.district, w.district) ? 0 : same(c.state, w.state) ? 1 : same(c.country, w.country) ? 2 : 3;
 
 /**
- * The right people first: for advice, someone in her field who solved this problem; for money, a bank person.
- * Only when none of them is free: people from any field whose approved story is about the same or a similar problem,
- * and, for advice, founders in the same or related work. Points order people inside a group and are never shown.
+ * From any country. The right people first: for advice, someone in her field who solved this problem; for money, bank and finance people.
+ * Only when none of them is free: people from any field who solved the same or a similar problem (a checked profile or an approved story),
+ * and, for advice, people whose profession covers it and founders in the same or related work. Points order people inside a group and are never shown.
  */
 export function rankHelpers(list: Candidate[], w: Want, take = 3): Picked[] {
   const scored = list.flatMap((c) => {
     const why: Why[] = [];
     let points = 0;
-    const told = (c.stories ?? []).filter((s) => s.approved).map((s) => s.problem);
+    const told = [...(c.solved ?? []), ...(c.stories ?? []).filter((s) => s.approved).map((s) => s.problem)];
     const solved = !!w.problem && told.includes(w.problem), close = !solved && told.some((p) => similar(p, w.problem ?? ""));
     const banker = c.work_kind === "banker";
-    const sameWork = !w.field || c.field === w.field || related(w.field).includes(c.field as Field);
-    const right = w.kind === "money" ? banker : !banker && solved && !!w.field && c.field === w.field;
-    const fits = right || (!banker && (solved || close || (w.kind === "advice" && c.work_kind === "founder" && sameWork)));
+    const works = [c.field, ...(c.sectors ?? [])], sameField = !!w.field && works.includes(w.field);
+    const nearField = !sameField && !!w.field && related(w.field).some((f) => works.includes(f));
+    const knows = !!w.problem && !!KNOWS[c.work_kind as HelperKind]?.includes(w.problem);
+    const runs = c.work_kind === "founder" || c.work_kind === "cofounder";
+    const right = w.kind === "money" ? banker || c.work_kind === "finance" : !banker && solved && sameField;
+    const fits = right || (!banker && (solved || close || (w.kind === "advice" && (knows || (runs && (!w.field || sameField || nearField))))));
     if (!fits) return [];
-    if (w.field && c.field === w.field) { points += 40; why.push("same_field"); }
-    else if (w.field && related(w.field).includes(c.field as Field)) { points += 20; why.push("related_field"); }
+    if (sameField) { points += 40; why.push("same_field"); }
+    else if (nearField) { points += 20; why.push("related_field"); }
     if (solved) { points += 50; why.push("solved"); }
     else if (close) { points += 30; why.push("similar"); }
+    if (knows) { points += 35; why.push("profession"); }
     points += Math.min(c.years, 10);
     if (c.years >= 5) why.push("experienced");
     points += c.asked_count > 0 ? Math.min(10, (c.helped_count / c.asked_count) * 10) : 5;

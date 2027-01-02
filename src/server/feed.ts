@@ -1,5 +1,5 @@
 import "server-only";
-import type { AccountView, AppState, FeedMessage, Field, Lang } from "@/contracts";
+import type { AccountView, AppState, FeedMessage, Field, HelperProfile, Lang } from "@/contracts";
 import { isTextKey, t, type TextKey } from "@/text";
 import { db } from "./db";
 import type { Person } from "./session";
@@ -31,6 +31,10 @@ export async function hasMessage(feedId: string, clientId: string): Promise<bool
   return !!data;
 }
 
+/** What she told us about her own work. */
+export const profileOf = (p: Pick<Person, "work_kind" | "profession" | "role_played" | "experience" | "sectors" | "solved">): HelperProfile =>
+  ({ workKind: p.work_kind, profession: p.profession, rolePlayed: p.role_played, experience: p.experience, sectors: p.sectors, solved: p.solved });
+
 interface Row { id: number; who: FeedMessage["who"]; kind: FeedMessage["kind"]; text_key: string | null; body: string | null;
   body_original: string | null; voice_path: string | null; data: Data; created_at: string }
 
@@ -52,6 +56,7 @@ export async function getState(p: Person, after = 0): Promise<AppState> {
   ]);
   return {
     me: { id: p.id, role: p.role, lang: p.lang, verified: p.verified, freeUntil: p.free_until, helpedCount: p.helped_count },
+    profile: p.role === "helper" ? profileOf(p) : null,
     step, choices: view?.choices(p.lang, data) ?? [], input: view?.input ?? "none",
     messages: (rows.data as Row[]).map((r) => toFeed(r, p)),
     account: data.check ? { unitName: t(p.lang, `unit_${String(data.unit)}` as TextKey), ...(data.check as Omit<AccountView, "unitName">) } : null,
@@ -69,13 +74,13 @@ async function requestView(id: string): Promise<AppState["request"]> {
   return req.data ? { id: req.data.id, status: req.data.status, asked: sent.data?.length ?? 0, expiresAt: req.data.expires_at } : null;
 }
 
-export interface ChatPerson { id: string; lang: Lang; field: Field | null; district: string | null; work_kind: string; is_demo: boolean }
+export interface ChatPerson { id: string; lang: Lang; field: Field | null; district: string | null; country: string; work_kind: string; profession: string | null; is_demo: boolean }
 /** The open chat she is in and the person on the other side. Null when it has ended. */
 export async function chatView(p: Person, chatId: string): Promise<{ id: string; requestId: string; founderId: string; other: ChatPerson } | null> {
   const { data: c } = must(await db.from("chats").select("id, request_id, founder_id, helper_id, ended_at").eq("id", chatId).maybeSingle());
   if (!c || c.ended_at || (c.founder_id !== p.id && c.helper_id !== p.id)) return null;
   const otherId = c.founder_id === p.id ? c.helper_id : c.founder_id;
-  const { data: other } = must(await db.from("people").select("id, lang, field, district, work_kind, is_demo").eq("id", otherId).single());
+  const { data: other } = must(await db.from("people").select("id, lang, field, district, country, work_kind, profession, is_demo").eq("id", otherId).single());
   return { id: c.id, requestId: c.request_id, founderId: c.founder_id, other: other as ChatPerson };
 }
 

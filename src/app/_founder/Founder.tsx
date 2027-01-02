@@ -8,6 +8,7 @@ import { SAVED, useFeed, type Pending } from "./useFeed";
 import { useRecorder } from "./useRecorder";
 import { AccountBook } from "@/ui/AccountBook";
 import { HelperPanel } from "../_helper/HelperPanel";
+import { ShareStory } from "../_helper/ShareStory";
 import { play, playAll, stopPlaying, unlock } from "./voice";
 
 const big = "min-h-14 w-full rounded border-2 border-ink px-4 text-left text-lg font-medium";
@@ -18,6 +19,7 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState("");
   const [sound, setSound] = useState(true);
+  const [shared, setShared] = useState(false);
   const [aside, setAside] = useState<TextKey | null>(null);
   const typeBox = useRef<HTMLInputElement>(null);
   // flushSync: the box must be on the page before it can take the focus, which opens the keyboard.
@@ -116,6 +118,9 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
           )}
 
           {state.me.role === "helper" && !chat && <HelperPanel state={state} take={take} refresh={refresh} />}
+
+          {state.me.role === "founder" && state.step === "DONE" && (shared ? <p className="text-lg">{say("shared")}</p>
+            : <ShareStory lang={lang} onShared={() => setShared(true)} />)}
 
           {chat && (
             <div className="grid grid-cols-2 gap-3">

@@ -177,6 +177,8 @@ test("no after the fix: stories in order, a skipped story never comes back, then
     story("u", { approved: false }), story("x", { field: "crafts", problem: "staff" })];
   await tap("fix");
   let s = await typed("no");
+  expect([s.step, ids(s)]).toEqual(["SUGGEST", ["try", "story", "person"]]); // steps from all of them come first
+  s = await tap("story");
   expect([s.step, last(s), ids(s)]).toEqual(["STORY", "A demo story. Story a. Would you try this?", ["try", "another", "person"]]);
   expect(s.messages.at(-1)).toMatchObject({ kind: "story", hasVoice: true, data: { storyId: "a", isDemo: true } });
   const seen = ["a"];

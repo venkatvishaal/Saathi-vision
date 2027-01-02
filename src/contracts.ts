@@ -15,6 +15,10 @@ export const Problem = z.enum(["pricing", "customers", "suppliers", "money", "li
   "staff", "family_time", "competition", "growth"]);
 export type Problem = z.infer<typeof Problem>;
 
+/** What a helper is. "other" adds a profession in their own words. */
+export const HelperKind = z.enum(["founder", "cofounder", "banker", "finance", "marketing", "other"]);
+export type HelperKind = z.infer<typeof HelperKind>;
+
 export const Stage = z.enum(["idea", "new", "running", "growing"]);
 export type Stage = z.infer<typeof Stage>;
 
@@ -81,10 +85,13 @@ export interface FeedMessage {
   id: number; who: "me" | "saathi" | "other"; kind: "text" | "account" | "story" | "request" | "notice";
   text: string; original: string | null; hasVoice: boolean; data: Record<string, unknown>; at: string;
 }
+/** What a helper says they did and solved. Used for matching only once the team has verified them. */
+export interface HelperProfile { workKind: HelperKind; profession: string | null; rolePlayed: string | null; experience: string | null; sectors: Field[]; solved: Problem[] }
 export interface Choice { id: string; label: string }
 export interface AccountView { unitName: string; input: CheckInput; result: CheckResult }
 export interface AppState {
   me: { id: string; role: "founder" | "helper"; lang: Lang; verified: boolean; freeUntil: string | null; helpedCount: number };
+  profile: HelperProfile | null; // null for a founder
   step: string; choices: Choice[]; input: "talk" | "number" | "none";
   messages: FeedMessage[];
   account: AccountView | null;
@@ -93,7 +100,8 @@ export interface AppState {
   offers: { requestId: string; field: Field | null; district: string | null; summary: string; why: string[]; expiresAt: string }[];
 }
 export interface TeamState {
-  helpers: { id: string; name: string | null; workKind: string; field: Field | null; district: string | null; verified: boolean; isDemo: boolean }[];
+  helpers: { id: string; name: string | null; workKind: string; field: Field | null; district: string | null; verified: boolean; isDemo: boolean;
+    country: string; years: number; profile: HelperProfile }[];
   stories: (Story & { approved: boolean })[];
   founders: { id: string; field: Field | null; district: string | null; step: string; cause: CauseCode | null; request: string | null; outcome: string | null; simulated: boolean }[];
   usage: { provider: string; units: number; cap: number }[];

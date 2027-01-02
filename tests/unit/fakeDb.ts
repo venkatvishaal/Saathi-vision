@@ -7,7 +7,7 @@ const keys: Record<string, string[][]> = {
 
 // Column defaults from the core migration that the server relies on.
 const defaults: Record<string, () => Row> = {
-  people: () => ({ verified: false, free_until: null, asked_count: 0, helped_count: 0, is_demo: false, work_kind: "founder", years: 0, country: "India" }),
+  people: () => ({ verified: false, free_until: null, asked_count: 0, helped_count: 0, is_demo: false, work_kind: "founder", years: 0, country: "India", sectors: [], solved: [] }),
   requests: () => ({ status: "asking", created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 180_000).toISOString() }),
   offers: () => ({ status: "sent", why: [] }),
   chats: () => ({ id: crypto.randomUUID(), ended_at: null, reported: false }),

@@ -26,7 +26,7 @@ async function toFix() {
 async function triesStory(more = {}, simulated = false) {
   await toFix();
   fake.db.tables.stories = [story("a", more), story("b", { worked_count: 1 })];
-  await typed("no");
+  await typed("no"); await tap("story");
   await tap("try");
   askDueFollowups(simulated);
 }

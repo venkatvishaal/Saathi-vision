@@ -1,15 +1,16 @@
 import { z } from "zod";
-import { Field, Lang } from "@/contracts";
+import { Field, HelperKind, Lang } from "@/contracts";
 import { db } from "@/server/db";
 import { addMessage, getState } from "@/server/feed";
 import { readBody, route } from "@/server/http";
 import { requirePerson, requireUserId } from "@/server/session";
+import { mask } from "@/server/understand";
 
 const place = z.string().trim().max(60);
 const Body = z.discriminatedUnion("role", [
   z.object({ role: z.literal("founder"), lang: Lang }),
   z.object({ role: z.literal("helper"), lang: Lang, displayName: z.string().trim().min(1).max(60),
-    workKind: z.enum(["founder", "banker", "other"]), field: Field.nullable(), district: place.min(1), state: place.min(1),
+    workKind: HelperKind, profession: z.string().trim().max(60).nullish(), rolePlayed: z.string().trim().max(80).nullish(), field: Field.nullable(), district: place.min(1), state: place.min(1),
     country: place.min(1).default("India"), years: z.int().min(0).max(80) }),
 ]);
 
@@ -21,7 +22,8 @@ export function POST(req: Request) {
     // A helper starts unverified: the team calls her before anyone is sent to her.
     const person: Record<string, unknown> = body.role === "founder" ? { id, role: body.role, lang: body.lang }
       : { id, role: body.role, lang: body.lang, display_name: body.displayName, work_kind: body.workKind, field: body.field,
-          district: body.district, state: body.state, country: body.country, years: body.years };
+          district: body.district, state: body.state, country: body.country, years: body.years,
+          profession: body.profession ? mask(body.profession) : null, role_played: body.rolePlayed ? mask(body.rolePlayed) : null, verified: false };
     must(await db.from("people").upsert(person, { onConflict: "id" }));
     must(await db.from("conversations").upsert({ person_id: id, step: body.role === "founder" ? "PROBLEM" : "H_WAITING", data: {}, version: 0 },
       { onConflict: "person_id", ignoreDuplicates: true }));

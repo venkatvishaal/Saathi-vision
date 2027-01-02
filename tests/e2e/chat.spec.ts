@@ -65,6 +65,15 @@ test("Tamil founder and English helper: sign-up, offer, accept, three notes each
   expect(Date.now() - started).toBeLessThan(60_000);
   const helperId = (await api(helper.request).state()).me.id as string;
   helpers.push(helperId);
+  // She tells what she solved, the AI proposes labels, she adds one and saves.
+  await helper.getByLabel("Which problem did you solve, in what business, and how?").fill("In my tailoring shop I raised the price and my buyers stayed.");
+  await helper.getByRole("button", { name: "Next" }).click();
+  await expect(helper.getByRole("checkbox", { name: "Tailoring" })).toBeChecked();
+  await expect(helper.getByRole("checkbox", { name: "pricing" })).toBeChecked();
+  await helper.getByRole("checkbox", { name: "Repair" }).check();
+  await helper.getByRole("button", { name: "Save" }).click();
+  await expect(helper.getByText("Saved. The team will check it with you.")).toBeVisible();
+  expect((await api(helper.request).state()).profile).toMatchObject({ workKind: "founder", solved: ["pricing", "customers"] });
   await verify(helper.request, helperId);
   await helper.reload();
   await helper.getByRole("button", { name: "I am free now, for 1 hour" }).click();

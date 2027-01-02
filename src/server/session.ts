@@ -2,14 +2,15 @@ import "server-only";
 import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
-import type { Lang } from "@/contracts";
+import type { Field, HelperKind, Lang, Problem } from "@/contracts";
 import { db } from "./db";
 import { HttpError } from "./http";
 
 export interface Person {
   id: string; role: "founder" | "helper"; lang: Lang; verified: boolean;
   free_until: string | null; helped_count: number; field: string | null; district: string | null;
-  display_name: string | null; work_kind: "founder" | "banker" | "other"; is_demo: boolean;
+  display_name: string | null; work_kind: HelperKind; is_demo: boolean; country: string; years: number;
+  profession: string | null; role_played: string | null; experience: string | null; sectors: Field[]; solved: Problem[];
 }
 
 /** The signed-in person, who must be a helper. */

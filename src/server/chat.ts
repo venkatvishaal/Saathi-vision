@@ -14,12 +14,12 @@ const must = <T extends { error: unknown }>(r: T) => { if (r.error) throw r.erro
 /** Both feeds get the safety line first, then who is on the other side. accept_offer has already moved both to CHAT. */
 export async function openChat(chatId: string) {
   const c = must(await db.from("chats").select("founder_id, helper_id").eq("id", chatId).single()).data!;
-  const { data: rows } = must(await db.from("people").select("id, lang, field, district, work_kind, is_demo").in("id", [c.founder_id, c.helper_id]));
+  const { data: rows } = must(await db.from("people").select("id, lang, field, district, country, work_kind, profession, is_demo").in("id", [c.founder_id, c.helper_id]));
   const people = rows as ChatPerson[];
   const founder = people.find((x) => x.id === c.founder_id)!, helper = people.find((x) => x.id === c.helper_id)!;
   const about = (x: ChatPerson, key: TextKey) => ({ who: "saathi" as const, kind: "notice" as const, chatId, clientId: crypto.randomUUID(),
-    textKey: x.work_kind === "banker" ? "chat_with_banker" as const : key,
-    vars: { field: x.field ? `field_${x.field}` : "field_other", place: x.district ?? "place_unknown" } });
+    textKey: x.work_kind === "banker" ? "chat_with_banker" as const : ["finance", "marketing", "other"].includes(x.work_kind) ? "chat_with_expert" as const : key,
+    vars: { field: x.field ? `field_${x.field}` : "field_other", work: x.profession ?? `kind_${x.work_kind}`, place: placeOf(x) } });
   const safety = () => ({ who: "saathi" as const, kind: "notice" as const, chatId, clientId: crypto.randomUUID(), textKey: "chat_safety" as const });
   const demo = helper.is_demo ? [{ who: "saathi" as const, kind: "notice" as const, chatId, textKey: "demo_person" as const }] : [];
   await Promise.all([
@@ -27,6 +27,9 @@ export async function openChat(chatId: string) {
     addMessage(helper.id, safety(), about(founder, "chat_with_founder")),
   ]);
 }
+
+/** Her town, and the country too when it is not India. */
+const placeOf = (x: ChatPerson) => !x.district ? "place_unknown" : !x.country || /^\s*(india|இந்தியா)\s*$/iu.test(x.country) ? x.district : `${x.district}, ${x.country}`;
 
 export interface Note { clientId: string; text?: string | null; voicePath?: string }
 

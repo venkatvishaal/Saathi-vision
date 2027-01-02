@@ -5,8 +5,9 @@ import { findCause, numberInWords, runCheck } from "@/rules";
 import { pickStory } from "@/stories";
 import { rupees, t, type TextKey } from "@/text";
 import { db } from "../db";
-import { findHelpers, hasBanker, rankHelpers, type Picked } from "../match";
+import { findHelpers, hasBanker, rankHelpers, similarTo, type Picked } from "../match";
 import { allow } from "../session";
+import { closest, suggest } from "../suggest";
 import { isPlainNumber, understand } from "../understand";
 
 export type Data = Record<string, unknown>;
@@ -140,8 +141,7 @@ async function help(cause: Cause, data: Data, lang: Lang, before: Said[]): Promi
   const problem = cause.code === "AS_ASKED" ? (Problem.safeParse(data.problem).data ?? cause.problem) : cause.problem;
   const next = { ...data, cause: cause.code, help_kind: cause.kind, story_problem: problem };
   if (cause.kind === "money") return { step: "SOLVED", data: next, say: [...before, { key: "help_money", data: { link: "/loan" } }] };
-  if (cause.kind === "advice") return toStory(next, lang, before);
-  return { step: "HELP", data: next, say: [...before, { key: "help_honest" }] }; // marketing, licences, product
+  return toStory(next, lang, before); // advice, marketing, licences and product: what others did comes first, then a person
 }
 
 async function fixPrice(data: Data, lang: Lang): Promise<Outcome> {
@@ -191,17 +191,33 @@ async function toStory(data: Data, lang: Lang, before: Said[]): Promise<Outcome>
   const skipIds = (data.skip_ids as string[] | undefined) ?? [];
   const q = db.from("stories").select("id, helper_id, kind, field, problem, stage, text_en, text_ta, teller_name, worked_count, is_demo")
     .eq("approved", true);
-  // Both values are checked enums, so they are safe inside the filter.
-  const { data: rows, error } = await (field ? q.or(`problem.eq.${problem},field.eq.${field}`) : q.eq("problem", problem))
-    .order("worked_count", { ascending: false }).limit(50);
+  // All values are checked enums, so they are safe inside the filter. Stories from every field and every teller are read.
+  const near = [problem, ...similarTo(problem)].map((p) => `problem.eq.${p}`);
+  const { data: rows, error } = await q.or([...near, ...(field ? [`field.eq.${field}`] : [])].join(","))
+    .order("worked_count", { ascending: false }).limit(200);
   if (error) throw error;
   const stories = (rows as StoryRow[]).map((r): Story => ({ id: r.id, helperId: r.helper_id, kind: r.kind, field: r.field, problem: r.problem,
     stage: r.stage, textEn: r.text_en, textTa: r.text_ta, tellerName: r.teller_name, workedCount: r.worked_count, isDemo: r.is_demo }));
-  const hit = pickStory(stories, { problem, field, skipIds });
+  const open = closest(stories.filter((s) => !skipIds.includes(s.id)), { problem, field });
+  // Once per problem, and only with two stories or more: one story is its own suggestion.
+  if (!data.suggested && open.length > 1) {
+    const list = await suggest(open, lang, typeof data.summary_en === "string" ? data.summary_en : "", sumsLine(data));
+    if (list) return { step: "SUGGEST", data: { ...data, suggested: true }, say: [...before,
+      { key: open.some((s) => s.isDemo) ? "suggest_demo" : "suggest", vars: { n: open.length, steps: list.map((s, i) => `${i + 1}. ${s}`).join(" ") } }] };
+  }
+  const hit = pickStory(stories, { problem, field, skipIds }) ?? (open[0] ? { story: open[0], reason: "other_field" as const } : null);
   if (!hit) return { step: "STORY", data: { ...data, story_id: null }, say: [...before, { key: "no_story" }] };
   const s = hit.story;
   return { step: "STORY", data: { ...data, story_id: s.id }, say: [...before, { key: s.isDemo ? "story_line_demo" : "story_line", kind: "story",
     vars: { text: lang === "ta" ? s.textTa : s.textEn }, data: { storyId: s.id, isDemo: s.isDemo, reason: hit.reason } }] };
+}
+
+/** Her own sums in words, so the steps may use them. */
+function sumsLine(data: Data): string {
+  const c = data.check as { input: CheckInput; result: CheckResult } | undefined;
+  if (!c) return "";
+  const newPrice = c.result.suggestedPricePaise;
+  return `One ${String(data.unit)} costs her ${rupees(c.result.fullCostPaise)} and sells for ${rupees(c.input.pricePaise)}.${newPrice ? ` A price of ${rupees(newPrice)} was suggested.` : ""}`;
 }
 
 const still = (step: string): Step => ({ input: "none", choices: () => [], handle: async (_turn, data) => ({ step, data, say: [] }) });
@@ -292,7 +308,7 @@ export const steps: Record<string, Step> = {
     },
   },
 
-  HELP: {
+  HELP: { // no longer entered; kept for anyone who was here when it changed
     input: "talk", choices: (lang) => pick(lang, ["person", "founder_person"], ["not_now", "not_now"]),
     async handle(turn, data) {
       const a = await heard(turn, t("en", "help_honest"));
@@ -310,6 +326,17 @@ export const steps: Record<string, Step> = {
       if (a === "no") return toStory(data, turn.lang, []);
       if (a === "ask_person") return toPerson(data);
       return { step: "SOLVED", data, say: [{ key: "ask_solved" }] };
+    },
+  },
+
+  SUGGEST: {
+    input: "talk", choices: (lang) => pick(lang, ["try", "try_this"], ["story", "hear_story"], ["person", "talk_someone"]),
+    async handle(turn, data) {
+      const a = await heard(turn, "Would you try these steps?");
+      if (a === "try" || a === "yes") return trying(data, null);
+      if (a === "person" || a === "ask_person") return toPerson(data);
+      if (a === "story" || a === "no") return toStory(data, turn.lang, []);
+      return { step: "SUGGEST", data, say: [{ key: "pick_one" }] };
     },
   },
 
