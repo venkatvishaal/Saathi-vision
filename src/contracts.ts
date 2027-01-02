@@ -5,14 +5,14 @@ export const Lang = z.enum(["ta", "en"]);
 export type Lang = z.infer<typeof Lang>;
 
 export const Field = z.enum(["food", "farming", "tailoring", "beauty", "retail", "crafts", "repair",
-  "transport", "education", "health", "digital", "manufacturing", "other"]);
+  "transport", "education", "health", "digital", "manufacturing", "technology", "finance", "other"]);
 export type Field = z.infer<typeof Field>;
 
 export const HelpKind = z.enum(["money", "advice", "marketing", "licences", "product"]);
 export type HelpKind = z.infer<typeof HelpKind>;
 
 export const Problem = z.enum(["pricing", "customers", "suppliers", "money", "licences", "quality",
-  "staff", "family_time", "competition", "growth"]);
+  "staff", "family_time", "competition", "growth", "technology"]);
 export type Problem = z.infer<typeof Problem>;
 
 /** What a helper is. "other" adds a profession in their own words. */

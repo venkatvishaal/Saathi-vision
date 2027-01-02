@@ -30,14 +30,14 @@ export async function askJson(system: string, user: string, quick: { timeoutMs?:
 // Fake: a few keywords, so typed runs move forward without spending quota.
 const fakeFields: [RegExp, string][] = [
   [/pickle|ஊறுகாய்|snack|food|சமையல்|உணவு/i, "food"], [/tailor|தையல்|blouse/i, "tailoring"],
-  [/farm|விவசாய/i, "farming"], [/shop|கடை/i, "retail"],
+  [/farm|விவசாய/i, "farming"], [/shop|கடை/i, "retail"], [/software/i, "technology"],
 ];
 function fakeJson(user: string) {
   if (user.includes("<stories>")) return { steps: /in simple English/.test(user) ? ["Write down what one costs you.", "Tell your regular buyers why the price changed."]
     : ["ஒன்றுக்கு எவ்வளவு ஆகிறது என்று எழுதுங்கள்.", "விலை ஏன் மாறியது என்று வாடிக்கையாளர்களிடம் சொல்லுங்கள்."] };
   const told = user.match(/<experience>([\s\S]*)<\/experience>/)?.[1];
   if (told) return { kind: /market/i.test(told) ? "marketing" : null, sectors: fakeFields.filter(([re]) => re.test(told)).map(([, f]) => f),
-    solved: [...(/price|விலை/i.test(told) ? ["pricing"] : []), ...(/sell|buyer|விற்க/i.test(told) ? ["customers"] : [])] };
+    solved: [...(/price|விலை/i.test(told) ? ["pricing"] : []), ...(/sell|buyer|விற்க/i.test(told) ? ["customers"] : []), ...(/software/i.test(told) ? ["technology"] : [])] };
   const words = user.match(/<words>([\s\S]*)<\/words>/)?.[1] ?? user;
   const digits = words.match(/-?\d+(\.\d+)?/)?.[0];
   return {

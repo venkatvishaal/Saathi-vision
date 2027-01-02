@@ -20,9 +20,9 @@ test("Gemini and Groq both down: she gets the question again, with buttons, and 
   const fetch = vi.fn(async () => json({ error: { message: "quota" } }, 429));
   vi.stubGlobal("fetch", fetch);
   let s = await typed("I make pickles and they do not sell");
-  expect([s.step, s.choices.length]).toEqual(["FIELD", 13]);
+  expect([s.step, s.choices.length]).toEqual(["FIELD", 15]);
   s = await typed("well, pickles"); // still down: the same question
-  expect([s.step, s.choices.length, keys().at(-1)]).toEqual(["FIELD", 13, "pick_field"]);
+  expect([s.step, s.choices.length, keys().at(-1)]).toEqual(["FIELD", 15, "pick_field"]);
   expect(fetch).toHaveBeenCalledTimes(8); // two messages, two providers, two tries each
   await tap("food"); await typed("Madurai"); await tap("start");
   expect((await tap("jar")).step).toBe("PRICE"); // taps and digits need no AI

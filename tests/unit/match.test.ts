@@ -52,6 +52,13 @@ test("a profession that covers the problem is asked, and finance people also ans
   expect(ids(rankHelpers(all, want({ kind: "money", problem: "money" })))).toEqual(["books"]);
 });
 
+test("a technology problem reaches someone who solved one, in software or close to it", () => {
+  const coder = helper("coder", { field: "technology", solved: ["technology"] }), pays = helper("pays", { field: "finance", solved: ["technology"] });
+  const tech = want({ field: "technology", problem: "technology" });
+  expect(rankHelpers([helper("food"), pays, coder], tech).map((h) => [h.id, h.why])).toEqual([["coder", ["same_field", "solved"]]]);
+  expect(rankHelpers([helper("food"), pays], tech).map((h) => [h.id, h.why])).toEqual([["pays", ["related_field", "solved"]]]);
+});
+
 test("a local question puts her district first inside the group", () => {
   const far = helper("a", { years: 10 }), near = helper("b", { field: "farming", district: " madurai " });
   expect(ids(rankHelpers([far, near], want({ isLocal: true })))).toEqual(["b", "a"]);

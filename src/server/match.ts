@@ -14,12 +14,13 @@ export interface Want {
 export type Why = "same_field" | "related_field" | "solved" | "similar" | "profession" | "near" | "experienced";
 export interface Picked { id: string; lang: Lang; why: Why[]; asked: number }
 
-const RELATED: [Field, Field][] = [["food", "farming"], ["food", "retail"], ["tailoring", "crafts"], ["tailoring", "beauty"], ["repair", "manufacturing"]];
+const RELATED: [Field, Field][] = [["food", "farming"], ["food", "retail"], ["tailoring", "crafts"], ["tailoring", "beauty"], ["repair", "manufacturing"],
+  ["technology", "digital"], ["technology", "finance"]];
 export const related = (f: Field): Field[] => RELATED.flatMap(([a, b]) => (a === f ? [b] : b === f ? [a] : []));
 
 // Problems close enough that solving one helps with the other.
 const SIMILAR: [Problem, Problem][] = [["pricing", "money"], ["pricing", "competition"], ["pricing", "suppliers"], ["customers", "competition"],
-  ["customers", "growth"], ["money", "growth"], ["suppliers", "quality"], ["staff", "family_time"], ["staff", "growth"]];
+  ["customers", "growth"], ["money", "growth"], ["suppliers", "quality"], ["staff", "family_time"], ["staff", "growth"], ["technology", "quality"]];
 export const similar = (a: string, b: string) => SIMILAR.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 
 export const similarTo = (p: Problem): Problem[] => SIMILAR.flatMap(([x, y]) => (x === p ? [y] : y === p ? [x] : []));

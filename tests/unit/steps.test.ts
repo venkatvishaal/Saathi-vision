@@ -46,7 +46,7 @@ test("no field heard: buttons; a no reopens the buttons; only offered buttons ar
   await join(post({ role: "founder", lang: "en" }));
   let s = await typed("business is slow");
   expect(last(s)).toMatch(/What work do you do/);
-  expect(s.choices).toHaveLength(13);
+  expect(s.choices).toHaveLength(15);
   expect((await choose(post({ clientId: id(), choice: "yes" }))).status).toBe(400);
   s = await typed("hmm");
   expect([s.step, last(s)]).toEqual(["FIELD", "I did not follow. Tap your work below, or say it again."]);
@@ -57,7 +57,7 @@ test("no field heard: buttons; a no reopens the buttons; only offered buttons ar
   reset(); await join(post({ role: "founder", lang: "en" }));
   await typed("I sell pickles");
   s = await tap("no");
-  expect([s.step, s.choices.length]).toEqual(["FIELD", 13]);
+  expect([s.step, s.choices.length]).toEqual(["FIELD", 15]);
 });
 
 // Meena: asks for a loan, sells pickles near Thanjavur. Every number below is from docs/API.md section 5.
