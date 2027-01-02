@@ -23,7 +23,7 @@ Gemini turns free speech into a small checked form. Sarvam handles speech and tr
 
 **Measured accuracy (2 January 2027):** the right kind of help on 14 of 15 held-back problems (93.3%), run once after the prompt was fixed. On the 35 problems used to tune the prompt it was 17 before and 35 after. We wrote all 50 ourselves, in English and Tamil, so they are synthetic and the set is small. Every case and miss is in `eval/`.
 
-<!-- Load test: add the figures from a preview deployment here (tests/load/run.ts) -->
+**Measured speed (2 January 2027):** 50 founders at once on a preview deployment with fake AI, from hello to the cause. All 50 finished, with 599 requests and none failed. The middle request took 438 ms, and the slowest 5 percent took 1,743 ms or more, which misses our 1,500 ms target. Answers were within it (95 percent of typed answers took 951 ms or less). Joining, with 49 people in the same moment, was not (2,165 ms). Real AI adds its own time on top.
 
 ## Run it
 Needs Node 22. `npm install`, copy `.env.example` to `.env.local`, then `npm run dev`. With `PROVIDERS=fake` no AI keys are needed. Full steps are in `docs/DEPLOYMENT.md`.
