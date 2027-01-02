@@ -11,7 +11,7 @@ import { HelperPanel } from "../_helper/HelperPanel";
 import { ShareStory } from "../_helper/ShareStory";
 import { play, playAll, stopPlaying, unlock } from "./voice";
 
-const big = "min-h-14 w-full rounded border-2 border-ink px-4 text-left text-lg font-medium";
+const big = "min-h-14 w-full rounded border-2 border-ink px-4 py-2 text-left text-lg leading-snug font-medium active:bg-rule disabled:opacity-50";
 
 export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
   const lang = first.me.lang;
@@ -40,9 +40,28 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
   // In a chat every note stays in order; outside it, Saathi's latest line is shown large.
   const current = chat ? undefined : state.messages.findLast((m) => m.who === "saathi");
   const otherLabel = say(state.me.role === "founder" ? "other_helper" : "other_founder");
+  const thisChat = state.messages.slice(state.messages.findLastIndex((m) => m.text === say("chat_safety")) + 1);
+  const demo = chat && thisChat.some((m) => m.text === say("demo_person"));
   const earlier = state.messages.filter((m) => m !== current);
+  // On a phone: beside the question, but above a live chat, where the newest words must sit next to Speak.
+  const account = state.account && <div className="min-[900px]:hidden"><AccountBook account={state.account} lang={lang} /></div>;
   const talk = state.input !== "none";
   const busy = pending.some((p) => !p.failed);
+
+  // Bring the current step to just above the dock, or to the top when it is taller than the space there.
+  const step = useRef<HTMLDivElement>(null);
+  const dock = useRef<HTMLDivElement>(null);
+  const moved = useRef(false);
+  const follow = state.me.role === "founder" || chat; // a helper may be writing her experience
+  const lastLine = state.messages.at(-1)?.id;
+  useEffect(() => {
+    if (!follow || !step.current || !dock.current) return;
+    const box = step.current.getBoundingClientRect();
+    const room = window.innerHeight - dock.current.offsetHeight - 32;
+    const calm = !moved.current || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    moved.current = true;
+    window.scrollBy({ top: box.height > room ? box.top - 16 : box.bottom - room - 16, behavior: calm ? "instant" : "smooth" });
+  }, [follow, lastLine, pending.length, typing, state.step]);
 
   async function endChat(report: boolean) {
     const res = await fetch("/api/chat/end", { method: "POST", headers: { "content-type": "application/json" },
@@ -80,95 +99,105 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
         </button>
       </header>
 
-      <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-8 min-[900px]:grid min-[900px]:max-w-6xl min-[900px]:grid-cols-[1fr_24rem] min-[900px]:gap-8">
-        <section aria-label={say("saathi")} className="flex flex-col gap-4 pt-4 min-[900px]:max-w-2xl">
+      <main className={`mx-auto flex w-full flex-1 flex-col px-4 ${state.account ? "max-w-xl min-[900px]:grid min-[900px]:max-w-6xl min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] min-[900px]:gap-16" : "max-w-2xl"}`}>
+        <section aria-label={say("saathi")} className="flex flex-1 flex-col gap-4 pt-4">
+          {chat && (
+            <div className="sticky top-0 z-10 -mx-4 border-b-2 border-ink bg-paper px-4 py-2">
+              <p className="text-lg font-semibold">{say("live_now", { who: otherLabel })}</p>
+              {demo && <p className="text-cloth">{say("demo_person")}</p>}
+            </div>
+          )}
+          {chat && account}
           <ol className="flex flex-col gap-2 text-pencil">
             {earlier.map((m) => <Line key={m.id} m={m} lang={lang} who={m.who === "me" ? say("you") : m.who === "other" ? otherLabel : say("saathi")}
               playLabel={say("play")} voiceLabel={say("voice_note")} untranslated={say("not_translated")} simulated={say("simulated")} />)}
             {pending.map((p) => <PendingLine key={p.clientId} p={p} say={say} onRetry={() => void send(p)} />)}
           </ol>
 
-          {state.account && <div className="min-[900px]:hidden"><AccountBook account={state.account} lang={lang} /></div>}
+          {!chat && account}
 
-          {current && (
-            <div aria-live="polite" className="flex items-start gap-3 border-t border-rule pt-4">
-              <p className="flex-1 text-[26px] leading-snug">
-                {current.data.simulated === true && <span className="block text-base text-cloth">{say("simulated")}</span>}
-                {current.text}
-              </p>
-              {current.hasVoice && (
-                <button type="button" className="shrink-0 rounded border-2 border-ink px-3 py-2"
-                  onClick={() => play(current.id, current.text, lang)}>{say("play")}</button>
-              )}
-            </div>
-          )}
-          {typeof current?.data.link === "string" && (
-            <a href={current.data.link} className={`${big} flex items-center`}>{say("loan_page")}</a>
-          )}
+          <div ref={step} className="flex flex-col gap-4">
+            {current && (
+              <div aria-live="polite" className="flex flex-col items-start gap-3 pt-2 sm:flex-row">
+                <p className="w-full min-w-0 text-[26px] leading-snug font-medium wrap-break-word sm:flex-1">
+                  {current.data.simulated === true && <span className="block text-base text-cloth">{say("simulated")}</span>}
+                  {current.text}
+                </p>
+                {current.hasVoice && (
+                  <button type="button" className="min-h-12 shrink-0 rounded border-2 border-ink px-3 active:bg-rule"
+                    onClick={() => play(current.id, current.text, lang)}>{say("play")}</button>
+                )}
+              </div>
+            )}
+            {typeof current?.data.link === "string" && (
+              <a href={current.data.link} className={`${big} flex items-center`}>{say("loan_page")}</a>
+            )}
 
-          {state.choices.length > 0 && (
-            <div className={`grid gap-3 ${state.choices.length > 2 ? "grid-cols-2" : "grid-cols-1"}`}>
-              {state.choices.map((c) => (
-                <button key={c.id} type="button" className={big} disabled={busy}
-                  onClick={() => void send({ clientId: crypto.randomUUID(), label: c.label, choice: c.id, failed: false })}>
-                  {c.label}
-                </button>
-              ))}
-            </div>
-          )}
+            {state.choices.length > 0 && (
+              <div className={`grid gap-3 ${state.choices.length > 2 ? "grid-cols-2" : "grid-cols-1"}`}>
+                {state.choices.map((c) => (
+                  <button key={c.id} type="button" className={big} disabled={busy}
+                    onClick={() => void send({ clientId: crypto.randomUUID(), label: c.label, choice: c.id, failed: false })}>
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
-          {state.me.role === "helper" && !chat && <HelperPanel state={state} take={take} refresh={refresh} />}
+            {state.me.role === "helper" && !chat && <HelperPanel state={state} take={take} refresh={refresh} />}
 
-          {state.me.role === "founder" && state.step === "DONE" && (shared ? <p className="text-lg">{say("shared")}</p>
-            : <ShareStory lang={lang} onShared={() => setShared(true)} />)}
+            {state.me.role === "founder" && state.step === "DONE" && (shared ? <p className="text-lg">{say("shared")}</p>
+              : <ShareStory lang={lang} onShared={() => setShared(true)} />)}
 
-          {chat && (
-            <div className="grid grid-cols-2 gap-3">
-              <button type="button" className={big} disabled={busy} onClick={() => void endChat(false)}>{say("end_chat")}</button>
-              <button type="button" className={`${big} border-cloth text-cloth`} disabled={busy} onClick={() => void endChat(true)}>{say("report")}</button>
-            </div>
-          )}
+            {chat && (
+              <div className="grid grid-cols-2 gap-3">
+                <button type="button" className={big} disabled={busy} onClick={() => void endChat(false)}>{say("end_chat")}</button>
+                <button type="button" className={`${big} border-cloth text-cloth`} disabled={busy} onClick={() => void endChat(true)}>{say("report")}</button>
+              </div>
+            )}
+          </div>
 
-          <p role="status" className="min-h-7 text-pencil">
-            {busy ? say("one_moment") : notice ? say(notice)
-              : rec.mic === "refused" ? say("mic_refused") : rec.mic === "missing" ? say("mic_missing") : aside ? say(aside) : ""}
-          </p>
+          <button type="button" className="mt-6 mb-10 self-start py-2 text-pencil underline underline-offset-4" onClick={() => void deleteAll()}>{say("delete_all")}</button>
 
-          {talk && (
-            <>
-              <div className="flex justify-center">
+          <div ref={dock} className={`sticky bottom-0 -mx-4 mt-auto bg-paper px-4 ${talk ? "border-t-2 border-rule pt-1 pb-2" : ""}`}>
+            <p role="status" className="min-h-2 text-pencil">
+              {busy ? say("one_moment") : notice ? say(notice)
+                : rec.mic === "refused" ? say("mic_refused") : rec.mic === "missing" ? say("mic_missing") : aside ? say(aside) : ""}
+            </p>
+            {talk && (
+              <>
                 {rec.mic === "listening" ? (
                   <button type="button" onClick={rec.stop}
-                    className="flex size-[88px] flex-col items-center justify-center rounded-full bg-cloth text-paper">
-                    <span className="font-semibold">{say("listening")}</span>
-                    <span className="text-sm">{say("seconds_left", { n: Math.max(rec.left, 0) })}</span>
+                    className="flex min-h-[72px] w-full items-center justify-center gap-3 rounded-full border-4 border-cloth bg-paper px-5 text-cloth">
+                    <span aria-hidden="true" className="size-5 shrink-0 bg-cloth" />
+                    <span className="text-xl font-semibold">{say("listening")}</span>
+                    <span className="tabular-nums">{say("seconds_left", { n: Math.max(rec.left, 0) })}</span>
                   </button>
                 ) : (
                   <button type="button" disabled={busy}
                     onClick={() => { unlock(); stopPlaying(); void rec.start().then((m) => m !== "listening" && openKeyboard()); }}
-                    className="size-[88px] rounded-full border-4 border-cloth bg-paper text-lg font-semibold text-cloth disabled:opacity-50">
-                    {say("speak")}
+                    className="flex min-h-[72px] w-full items-center justify-center gap-3 rounded-full bg-cloth px-5 text-2xl font-semibold text-paper active:bg-ink disabled:opacity-50">
+                    <Mic />{say("speak")}
                   </button>
                 )}
-              </div>
-              <div className="flex justify-between gap-4">
-                <button type="button" className="py-2 underline underline-offset-4" onClick={openKeyboard}>{say("type_instead")}</button>
-                {!chat && <button type="button" className="py-2 underline underline-offset-4" onClick={() => setAside("get_person_soon")}>{say("get_person")}</button>}
-              </div>
-              {typing && (
-                <form onSubmit={typed} className="flex gap-2">
-                  <label className="sr-only" htmlFor="type-box">{say("type_here")}</label>
-                  <input id="type-box" ref={typeBox} value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={2000}
-                    placeholder={say("type_here")} className="min-h-14 flex-1 rounded border-2 border-ink px-3"
-                    inputMode={state.input === "number" ? "numeric" : "text"} />
-                  <button type="submit" className="min-h-14 rounded bg-ink px-5 font-semibold text-paper">{say("send")}</button>
-                </form>
-              )}
-            </>
-          )}
-          <button type="button" className="mt-4 self-start py-2 text-pencil underline underline-offset-4" onClick={() => void deleteAll()}>{say("delete_all")}</button>
+                <div className="flex justify-between gap-4">
+                  <button type="button" className="min-h-12 underline underline-offset-4" onClick={openKeyboard}>{say("type_instead")}</button>
+                  {!chat && <button type="button" className="min-h-12 underline underline-offset-4" onClick={() => setAside("get_person_soon")}>{say("get_person")}</button>}
+                </div>
+                {typing && (
+                  <form onSubmit={typed} className="flex gap-2 pb-1">
+                    <label className="sr-only" htmlFor="type-box">{say("type_here")}</label>
+                    <input id="type-box" ref={typeBox} value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={2000}
+                      placeholder={say("type_here")} className="min-h-14 min-w-0 flex-1 rounded border-2 border-ink px-3"
+                      inputMode={state.input === "number" ? "numeric" : "text"} />
+                    <button type="submit" className="min-h-14 rounded bg-ink px-5 font-semibold text-paper">{say("send")}</button>
+                  </form>
+                )}
+              </>
+            )}
+          </div>
         </section>
-        {state.account && <aside className="hidden pt-4 min-[900px]:block"><AccountBook account={state.account} lang={lang} /></aside>}
+        {state.account && <aside className="hidden pt-8 min-[900px]:block"><div className="sticky top-8"><AccountBook account={state.account} lang={lang} wide /></div></aside>}
       </main>
     </div>
   );
@@ -176,15 +205,24 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
 
 function Line({ m, lang, who, playLabel, voiceLabel, untranslated, simulated }: { m: FeedMessage; lang: AppState["me"]["lang"]; who: string;
   playLabel: string; voiceLabel: string; untranslated: string; simulated: string }) {
+  const person = m.who === "other"; // a real person's words stand on solid ink, never like Saathi's
   return (
-    <li className={`flex items-start gap-2 ${m.who === "saathi" ? "" : "text-ink"}`}>
-      <span className="flex-1">
-        <span className={m.who === "other" ? "font-semibold" : "sr-only"}>{who}: </span>{m.who === "me" ? "› " : ""}{m.text || voiceLabel}
-        {m.data.untranslated === true && <span className="text-sm text-pencil"> ({untranslated})</span>}
+    <li className={`flex items-start gap-2 ${person ? "my-1 flex-col rounded bg-ink p-3 text-xl leading-snug text-paper sm:flex-row" : m.who === "me" ? "text-ink" : ""}`}>
+      <span className={`min-w-0 wrap-break-word ${person ? "sm:flex-1" : "flex-1"}`}>
+        <span className={person ? "font-semibold" : "sr-only"}>{who}: </span>{m.who === "me" ? "› " : ""}{m.text || voiceLabel}
+        {m.data.untranslated === true && <span className="text-base"> ({untranslated})</span>}
         {m.data.simulated === true && <span className="text-sm text-cloth"> ({simulated})</span>}
       </span>
-      {m.hasVoice && <button type="button" className="shrink-0 text-sm underline" onClick={() => play(m.id, m.text, lang)}>{playLabel}</button>}
+      {m.hasVoice && <button type="button" className="-my-2 min-h-11 shrink-0 px-1 text-base underline underline-offset-4" onClick={() => play(m.id, m.text, lang)}>{playLabel}</button>}
     </li>
+  );
+}
+
+function Mic() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-8 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round">
+      <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" stroke="none" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" />
+    </svg>
   );
 }
 
