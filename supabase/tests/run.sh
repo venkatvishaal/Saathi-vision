@@ -6,6 +6,7 @@ q() { psql "$PGURL" -v ON_ERROR_STOP=1 -qtA "$@"; }
 q -f "$here/local_stubs.sql" >/dev/null
 q -f "$here/../migrations/20261229120000_core.sql" >/dev/null
 q -f "$here/../migrations/20270102120000_helper_profile.sql" >/dev/null
+q -f "$here/../migrations/20270102130000_long_experience.sql" >/dev/null
 ok() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: got '$2', want '$3'"; exit 1; fi; }
 F=00000000-0000-0000-0000-0000000000f1; F2=00000000-0000-0000-0000-0000000000f2
 q >/dev/null <<SQL
@@ -52,6 +53,8 @@ q -c "delete from auth.users where id='$F2'"
 ok "deleting a person removes their rows" "$(q -c "select count(*) from public.messages where feed_id='$F2'")" 0
 q -c "update public.people set work_kind='marketing', sectors='{food}', solved='{customers}' where id='$H1'"
 ok "new kinds of helper are kept" "$(q -c "select work_kind || sectors[1] || solved[1] from public.people where id='$H1'")" marketingfoodcustomers
+q -c "update public.people set experience=repeat('a',5000) where id='$H1'"
+ok "a long experience is kept" "$(q -c "select char_length(experience) from public.people where id='$H1'")" 5000
 ok "an unknown kind is refused" "$(q -c "update public.people set work_kind='wizard' where id='$H1'" 2>&1 | grep -c people_work_kind_check)" 1
 ok "browser cannot claim experience" "$(as $H1 "update public.people set solved='{pricing}'" 2>&1 | grep -c 'permission denied')" 1
 echo "All schema tests passed"

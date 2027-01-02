@@ -52,7 +52,7 @@ export function Profile({ state, profile, onSaved }: { state: AppState; profile:
     <form onSubmit={read} className="flex flex-col gap-3 rounded border-2 border-ink p-3">
       <h2 className="text-xl font-semibold">{say("experience_title")}</h2>
       <label className="flex flex-col gap-1">{say("experience_ask")}
-        <textarea required minLength={20} maxLength={600} rows={5} value={text} onChange={(e) => { setText(e.target.value); setPicks(null); }} className={`${box} py-2`} />
+        <textarea required minLength={20} maxLength={5000} rows={8} value={text} onChange={(e) => { setText(e.target.value); setPicks(null); }} className={`${box} py-2`} />
       </label>
       {!picks ? <button type="submit" disabled={busy} className={main}>{say("next")}</button> : (
         <>

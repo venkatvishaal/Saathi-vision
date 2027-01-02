@@ -49,6 +49,20 @@ test("save: a change after the phone check needs a new check, and a story is kep
   expect((await profile(post({ ...good, solved: ["magic"] }))).status).toBe(400);
 });
 
+test("a long experience is read and kept whole; its story keeps the whole sentences that fit", async () => {
+  await asHelper();
+  const long = "We raised our price and kept our buyers. ".repeat(60).trim(); // over 2,400 characters
+  const ai = vi.spyOn(llm, "askJson").mockResolvedValue({ kind: null, sectors: ["food"], solved: ["pricing"] });
+  expect((await profile(post({ do: "read", text: long }))).status).toBe(200);
+  expect(ai.mock.calls[0]![1]).toContain(long);
+  expect((await profile(post({ ...good, text: long, share: true }))).status).toBe(200);
+  expect(me().experience).toBe(long);
+  const told = fake.db.tables.stories![0]!.text_en as string;
+  expect(told.length).toBeGreaterThan(500);
+  expect(told.length).toBeLessThanOrEqual(600);
+  expect(told).toMatch(/kept our buyers\.$/);
+});
+
 test("only a helper has a profile, and a founder shares only after it worked", async () => {
   signIn(her);
   await join(post({ role: "founder", lang: "en" }));
