@@ -5,6 +5,7 @@ import { db } from "./db";
 import { addMessage, addToFeeds, chatView, getState, type ChatPerson } from "./feed";
 import { HttpError } from "./http";
 import { translate } from "./providers/speech";
+import { addFollowup } from "./followup";
 import type { Person } from "./session";
 import { mask } from "./understand";
 
@@ -77,8 +78,9 @@ export async function endChat(p: Person, report: boolean): Promise<AppState> {
   const free = !report && h.verified && !!h.free_until && new Date(h.free_until) > new Date();
   must(await db.from("people").update(report ? { verified: false, free_until: null } : { helped_count: h.helped_count + 1 }).eq("id", helperId));
   await Promise.all([
-    moveOn(founderId, "TRYING", { chat_id: null, helper_id: helperId }),
+    moveOn(founderId, "TRYING", { chat_id: null, helper_id: helperId, tried_story: null }),
     moveOn(helperId, free ? "H_READY" : "H_WAITING", { chat_id: null }),
+    addFollowup(founderId, { helper_id: helperId }),
   ]);
 
   const draft = (mine.data ?? []).map((m) => (m.body as string | null)?.trim()).filter(Boolean).join(" ").slice(0, 600);
@@ -93,9 +95,23 @@ export async function endChat(p: Person, report: boolean): Promise<AppState> {
   return getState(p);
 }
 
-/** A new step after the chat. version + 1, so a turn that read the old step cannot write over this one. */
-async function moveOn(personId: string, step: string, more: Record<string, unknown>) {
+/** Ends her open chat and request from outside (a delete or a team reset), so the other person is not left waiting. */
+export async function leaveChat(personId: string) {
+  const { data: open } = must(await db.from("chats").update({ ended_at: new Date().toISOString() })
+    .or(`founder_id.eq.${personId},helper_id.eq.${personId}`).is("ended_at", null).select("request_id, founder_id, helper_id"));
+  for (const c of open ?? []) {
+    must(await db.from("requests").update({ status: "closed" }).eq("id", c.request_id));
+    const founderStays = c.helper_id === personId, other = founderStays ? c.founder_id : c.helper_id;
+    await moveOn(other, founderStays ? "NOBODY_FREE" : "H_WAITING", { chat_id: null }); // a founder can then ask again or hear a story
+    await addMessage(other, { who: "saathi", kind: "notice", textKey: "chat_ended" }); // no chatId: a delete would take this line too
+  }
+  const { data: asking } = must(await db.from("requests").update({ status: "closed" }).eq("founder_id", personId).eq("status", "asking").select("id"));
+  if (asking?.length) must(await db.from("offers").update({ status: "late" }).in("request_id", asking.map((r) => r.id)).eq("status", "sent"));
+}
+
+/** A new step from outside her own turn. `more` is added to what is known; null forgets it all. version + 1, so a turn that read the old step cannot write over this one. */
+export async function moveOn(personId: string, step: string, more: Record<string, unknown> | null) {
   const { data: c } = must(await db.from("conversations").select("data, version").eq("person_id", personId).single());
-  must(await db.from("conversations").update({ step, data: { ...(c!.data as object), ...more }, version: (c!.version as number) + 1,
+  must(await db.from("conversations").update({ step, data: more ? { ...(c!.data as object), ...more } : {}, version: (c!.version as number) + 1,
     updated_at: new Date().toISOString() }).eq("person_id", personId));
 }

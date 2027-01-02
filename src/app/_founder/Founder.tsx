@@ -1,8 +1,10 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { AppState, FeedMessage } from "@/contracts";
 import { t, type TextKey } from "@/text";
-import { useFeed, type Pending } from "./useFeed";
+import { browserClient } from "@/lib/supabase";
+import { SAVED, useFeed, type Pending } from "./useFeed";
 import { useRecorder } from "./useRecorder";
 import { AccountBook } from "@/ui/AccountBook";
 import { HelperPanel } from "../_helper/HelperPanel";
@@ -18,7 +20,8 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
   const [sound, setSound] = useState(true);
   const [aside, setAside] = useState<TextKey | null>(null);
   const typeBox = useRef<HTMLInputElement>(null);
-  const openKeyboard = useCallback(() => { setTyping(true); setTimeout(() => typeBox.current?.focus(), 0); }, []);
+  // flushSync: the box must be on the page before it can take the focus, which opens the keyboard.
+  const openKeyboard = useCallback(() => { flushSync(() => setTyping(true)); typeBox.current?.focus(); }, []);
   const { state, pending, notice, setNotice, send, take, refresh } = useFeed(first, openKeyboard);
   const rec = useRecorder((clip) => void send({ clientId: crypto.randomUUID(), label: "", clip, failed: false }));
 
@@ -47,6 +50,16 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
     setNotice(res ? "error" : "offline");
   }
 
+  async function deleteAll() {
+    if (!confirm(say("delete_sure"))) return;
+    stopPlaying();
+    const res = await fetch("/api/delete-me", { method: "POST" }).catch(() => null);
+    if (!res?.ok) return setNotice(res ? "error" : "offline");
+    localStorage.removeItem(SAVED);
+    await browserClient().auth.signOut({ scope: "local" }); // the account is gone, so only this phone needs to forget it
+    location.reload();
+  }
+
   const typed = (e: React.FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
@@ -69,7 +82,7 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
         <section aria-label={say("saathi")} className="flex flex-col gap-4 pt-4 min-[900px]:max-w-2xl">
           <ol className="flex flex-col gap-2 text-pencil">
             {earlier.map((m) => <Line key={m.id} m={m} lang={lang} who={m.who === "me" ? say("you") : m.who === "other" ? otherLabel : say("saathi")}
-              playLabel={say("play")} voiceLabel={say("voice_note")} untranslated={say("not_translated")} />)}
+              playLabel={say("play")} voiceLabel={say("voice_note")} untranslated={say("not_translated")} simulated={say("simulated")} />)}
             {pending.map((p) => <PendingLine key={p.clientId} p={p} say={say} onRetry={() => void send(p)} />)}
           </ol>
 
@@ -77,7 +90,10 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
 
           {current && (
             <div aria-live="polite" className="flex items-start gap-3 border-t border-rule pt-4">
-              <p className="flex-1 text-[26px] leading-snug">{current.text}</p>
+              <p className="flex-1 text-[26px] leading-snug">
+                {current.data.simulated === true && <span className="block text-base text-cloth">{say("simulated")}</span>}
+                {current.text}
+              </p>
               {current.hasVoice && (
                 <button type="button" className="shrink-0 rounded border-2 border-ink px-3 py-2"
                   onClick={() => play(current.id, current.text, lang)}>{say("play")}</button>
@@ -145,6 +161,7 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
               )}
             </>
           )}
+          <button type="button" className="mt-4 self-start py-2 text-pencil underline underline-offset-4" onClick={() => void deleteAll()}>{say("delete_all")}</button>
         </section>
         {state.account && <aside className="hidden pt-4 min-[900px]:block"><AccountBook account={state.account} lang={lang} /></aside>}
       </main>
@@ -152,13 +169,14 @@ export function Founder({ first, fresh }: { first: AppState; fresh: boolean }) {
   );
 }
 
-function Line({ m, lang, who, playLabel, voiceLabel, untranslated }: { m: FeedMessage; lang: AppState["me"]["lang"]; who: string;
-  playLabel: string; voiceLabel: string; untranslated: string }) {
+function Line({ m, lang, who, playLabel, voiceLabel, untranslated, simulated }: { m: FeedMessage; lang: AppState["me"]["lang"]; who: string;
+  playLabel: string; voiceLabel: string; untranslated: string; simulated: string }) {
   return (
     <li className={`flex items-start gap-2 ${m.who === "saathi" ? "" : "text-ink"}`}>
       <span className="flex-1">
         <span className={m.who === "other" ? "font-semibold" : "sr-only"}>{who}: </span>{m.who === "me" ? "› " : ""}{m.text || voiceLabel}
         {m.data.untranslated === true && <span className="text-sm text-pencil"> ({untranslated})</span>}
+        {m.data.simulated === true && <span className="text-sm text-cloth"> ({simulated})</span>}
       </span>
       {m.hasVoice && <button type="button" className="shrink-0 text-sm underline" onClick={() => play(m.id, m.text, lang)}>{playLabel}</button>}
     </li>

@@ -3,6 +3,7 @@ import type { AppState } from "@/contracts";
 import { sendNote } from "./chat";
 import { db } from "./db";
 import { addMessage, getState, hasMessage } from "./feed";
+import { addFollowup, closeFollowup } from "./followup";
 import { HttpError } from "./http";
 import { allow, type Person } from "./session";
 import { steps, type Ask, type Data } from "./steps";
@@ -41,7 +42,9 @@ export async function takeTurn(p: Person, said: Said): Promise<AppState> {
   ]);
   if (changed.error) throw changed.error;
   if (checked.error) throw checked.error;
-  // shortcut: if this fails after the step is saved she waits in ASKING with no request; a team reset frees her.
+  // shortcut: if one of these fails after the step is saved she waits in ASKING or TRYING with nothing behind it; a team reset frees her.
+  if (out.day5) await closeFollowup(p.id, out.day5);
+  if (out.tryStory !== undefined) await addFollowup(p.id, { story_id: out.tryStory });
   if (out.ask) await sendRequest(p.id, out.ask);
   return getState(p);
 }

@@ -47,3 +47,15 @@ export function fakeAcceptOffer() {
     return chat.id;
   };
 }
+
+/** Five days later. Same rules as public.ask_due_followups in the core migration, for every waiting follow-up. */
+export function askDueFollowups(simulated = false) {
+  const t = fake.db.tables;
+  for (const f of t.followups!.filter((x) => x.status === "waiting")) {
+    Object.assign(f, { status: "asked", simulated });
+    const c = t.conversations!.find((x) => x.person_id === f.founder_id)!;
+    Object.assign(c, { step: "DAY5", data: { ...(c.data as Row), followup_id: f.id }, version: (c.version as number) + 1 });
+    fake.db.client.from("messages").insert({ feed_id: f.founder_id, client_id: crypto.randomUUID(), who: "saathi", kind: "notice",
+      text_key: "day5_ask", data: { simulated } }).then(() => {});
+  }
+}

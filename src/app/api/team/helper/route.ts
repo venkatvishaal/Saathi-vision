@@ -1,7 +1,7 @@
-import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { HttpError, readBody, route } from "@/server/http";
+import { requireTeam } from "@/server/session";
 
 const Body = z.object({ id: z.uuid(), verified: z.boolean() });
 
@@ -16,10 +16,4 @@ export function POST(req: Request) {
     if (!verified) await db.from("people").update({ free_until: null }).eq("id", id);
     return { ok: true };
   });
-}
-
-function requireTeam(req: Request) {
-  const want = Buffer.from(process.env.TEAM_TOKEN ?? "");
-  const got = Buffer.from(req.headers.get("x-team-token") ?? "");
-  if (want.length < 16 || got.length !== want.length || !timingSafeEqual(got, want)) throw new HttpError(401, "no_session");
 }

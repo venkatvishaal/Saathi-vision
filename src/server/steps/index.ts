@@ -15,8 +15,12 @@ export interface Said { key: TextKey; vars?: Record<string, string | number>; ki
 export interface Outcome {
   step: string; data: Data; say: Said[]; person?: { field?: Field; district?: string };
   check?: { input: CheckInput; result: CheckResult; cause: Cause["code"] };
-  ask?: Ask; // written after the step is saved, so it happens once
+  // All three are written after the step is saved, so they happen once.
+  ask?: Ask;
+  tryStory?: string | null; // she will try something: day 5 asks. The story she tries, or null
+  day5?: { followupId: unknown; outcome: Day5 };
 }
+export type Day5 = "worked" | "not_tried" | "failed";
 export interface Ask {
   id: string; kind: "money" | "advice"; field: Field | null; problem: Problem | null; cause: string | null;
   summary: string; isLocal: boolean; district: string | null; helpers: Picked[];
@@ -49,7 +53,8 @@ function toPlace(field: Field, data: Data): Outcome {
 
 // ---- Her numbers. A typed number is used at once; a spoken one, or one the AI read from words, only after her yes.
 type NumKey = "price" | "material" | "packaging" | "monthly" | "units";
-const NUMBERS: { step: string; key: NumKey; ask: TextKey; max: number }[] = [ // max is in paise, or units for "units"
+interface NumberAsk { step: string; key: NumKey; ask: TextKey; max: number }
+const NUMBERS: NumberAsk[] = [ // max is in paise, or units for "units"
   { step: "PRICE", key: "price", ask: "ask_price", max: 1_000_000_000 },
   { step: "MATERIAL", key: "material", ask: "ask_material", max: 1_000_000_000 },
   { step: "PACKAGING", key: "packaging", ask: "ask_packaging", max: 1_000_000_000 },
@@ -58,21 +63,19 @@ const NUMBERS: { step: string; key: NumKey; ask: TextKey; max: number }[] = [ //
 ];
 const UNITS = ["jar", "kilo", "customer"] as const;
 const unitOf = (data: Data) => `unit_${String(data.unit)}` as TextKey;
-const question = (n: (typeof NUMBERS)[number], data: Data): Said => ({ key: n.ask, vars: { unit: unitOf(data) } });
+const question = (n: NumberAsk, data: Data): Said => ({ key: n.ask, vars: { unit: unitOf(data) } });
 
-function numberStep(i: number): Step {
-  const n = NUMBERS[i]!, isCount = n.key === "units";
+/** One number question. `accepted` and `skipped` say where she goes next. */
+function numberStep(n: NumberAsk, accepted: (value: number, data: Data, lang: Lang) => Outcome | Promise<Outcome>,
+  skipped: (data: Data, lang: Lang) => Outcome | Promise<Outcome>): Step {
+  const isCount = n.key === "units";
   return {
     input: "number",
     choices: (lang, data) => [...(typeof data.pending === "number" ? yesNo(lang) : []), ...pick(lang, ["skip", "skip"])],
     async handle(turn, data) {
       const stay = (say: Said, pending: number | null = null): Outcome => ({ step: n.step, data: { ...data, pending }, say: [say] });
-      const accept = (value: number) => {
-        const next = { ...data, pending: null, numbers: { ...(data.numbers as Data), [n.key]: value } };
-        const after = NUMBERS[i + 1];
-        return after ? { step: after.step, data: next, say: [question(after, next)] } : afterNumbers(next, turn.lang);
-      };
-      if (turn.choice === "skip") return afterNumbers({ ...data, pending: null, numbers: null }, turn.lang);
+      const accept = (value: number) => accepted(value, { ...data, pending: null }, turn.lang);
+      if (turn.choice === "skip") return skipped({ ...data, pending: null }, turn.lang);
       const pending = typeof data.pending === "number" ? data.pending : null;
       const plain = turn.choice ?? plainAnswer(turn.text);
       if (pending !== null && plain === "yes") return accept(pending);
@@ -81,7 +84,10 @@ function numberStep(i: number): Step {
       const form = digits === null && !plain && turn.text ? await understand(turn.text, turn.lang, t("en", n.ask, { unit: unitOf(data) })) : null;
       if (pending !== null && form?.intent === "yes" && form.number === null) return accept(pending);
       const said = digits ?? form?.number ?? null;
-      if (said === null) return stay(pending !== null && (plain === "no" || form?.intent === "no") ? question(n, data) : { key: "say_number" });
+      if (said === null) { // the question comes again, after a hint unless she just said no to the read-back
+        const no = pending !== null && (plain === "no" || form?.intent === "no"), again = stay(question(n, data));
+        return no ? again : { ...again, say: [{ key: "say_number" }, ...again.say] };
+      }
       if (said < 0) return stay({ key: "no_minus" });
       const value = Math.round(isCount ? said : said * 100);
       if (isCount && value < 1) return stay({ key: "need_one" });
@@ -91,6 +97,21 @@ function numberStep(i: number): Step {
       return stay({ key: isCount ? "read_back_count" : "read_back", vars: { amount: numberInWords(isCount ? value : value / 100, turn.lang) } }, value);
     },
   };
+}
+
+const checkStep = (n: NumberAsk, i: number) => numberStep(n, (value, data, lang) => {
+  const next = { ...data, numbers: { ...(data.numbers as Data), [n.key]: value } }, after = NUMBERS[i + 1];
+  return after ? { step: after.step, data: next, say: [question(after, next)] } : afterNumbers(next, lang);
+}, (data, lang) => afterNumbers({ ...data, numbers: null }, lang));
+
+/** Day 5, "it worked": her new price through the same sum, so she sees what changed. Code works it out. */
+const NEW_PRICE: NumberAsk = { step: "NEW_PRICE", key: "price", ask: "ask_new_price", max: 1_000_000_000 };
+function newSum(price: number, data: Data): Outcome {
+  const input = { ...(data.check as { input: CheckInput }).input, pricePaise: price };
+  const result = runCheck(input), profit = result.monthlyProfitPaise;
+  return { step: "DONE", data: { ...data, check: { input, result } }, check: { input, result, cause: findCause(result, price, null).code },
+    say: [{ key: "account", kind: "account" }, { key: profit < 0 ? "new_sum_loss" : "new_sum", vars: { unit: unitOf(data), price: rupees(price),
+      units: input.unitsPerMonth.toLocaleString("en-IN"), profit: rupees(Math.abs(profit)) } }] };
 }
 
 /** Code works out the sum and the cause from her confirmed numbers only. */
@@ -133,7 +154,10 @@ async function fixPrice(data: Data, lang: Lang): Promise<Outcome> {
 const toPerson = (data: Data): Outcome =>
   ({ step: "PERSON_YES", data: { ...data, person_kind: data.asked_for === "money" || data.help_kind === "money" ? "money" : "advice" },
     say: [{ key: "ask_connect" }] });
-const trying = (data: Data): Outcome => ({ step: "TRYING", data, say: [{ key: "trying" }] });
+/** The story is named only when she came from one, so a price fix or a chat never credits an old story. */
+const trying = (data: Data, story: string | null): Outcome =>
+  ({ step: "TRYING", data: { ...data, tried_story: story }, say: [{ key: "trying" }], tryStory: story });
+const skipStory = (data: Data, id: unknown): Data => ({ ...data, skip_ids: [...((data.skip_ids as string[] | undefined) ?? []), id] });
 
 /** Her yes to a person: code picks up to 3 verified free helpers. Nobody free means she hears so at once. */
 async function askPeople(data: Data, personId: string): Promise<Outcome> {
@@ -247,7 +271,7 @@ export const steps: Record<string, Step> = {
     },
   },
 
-  ...Object.fromEntries(NUMBERS.map((n, i) => [n.step, numberStep(i)])),
+  ...Object.fromEntries(NUMBERS.map((n, i) => [n.step, checkStep(n, i)])),
 
   CAUSE: {
     input: "talk",
@@ -274,7 +298,7 @@ export const steps: Record<string, Step> = {
     input: "talk", choices: yesNo,
     async handle(turn, data) {
       const a = await heard(turn, t("en", "ask_solved"));
-      if (a === "yes") return trying(data);
+      if (a === "yes") return trying(data, null);
       if (a === "no") return toStory(data, turn.lang, []);
       if (a === "ask_person") return toPerson(data);
       return { step: "SOLVED", data, say: [{ key: "ask_solved" }] };
@@ -288,9 +312,9 @@ export const steps: Record<string, Step> = {
     async handle(turn, data) {
       const a = await heard(turn, "Would you try what this founder did?");
       if (a === "person" || a === "ask_person" || (!data.story_id && a === "yes")) return toPerson(data);
-      if (data.story_id && (a === "try" || a === "yes")) return trying({ ...data, tried_story: data.story_id });
+      if (data.story_id && (a === "try" || a === "yes")) return trying(data, String(data.story_id));
       if (data.story_id && (a === "another" || a === "no"))
-        return toStory({ ...data, skip_ids: [...((data.skip_ids as string[] | undefined) ?? []), data.story_id] }, turn.lang, []);
+        return toStory(skipStory(data, data.story_id), turn.lang, []);
       return { step: "STORY", data, say: [{ key: "pick_one" }] };
     },
   },
@@ -316,7 +340,24 @@ export const steps: Record<string, Step> = {
     },
   },
 
-  TRYING: still("TRYING"),
+  TRYING: still("TRYING"), // ask_due_followups moves her to DAY5
+  DAY5: {
+    input: "talk", choices: (lang) => pick(lang, ["worked", "it_worked"], ["not_tried", "not_tried"], ["failed", "it_failed"]),
+    async handle(turn, data) {
+      const a = await heard(turn, t("en", "day5_ask"));
+      const day5 = (outcome: Day5) => ({ day5: { followupId: data.followup_id, outcome } });
+      if (a === "worked" || a === "yes") return { ...day5("worked"), ...(data.check
+        ? { step: "NEW_PRICE", data: { ...data, pending: null }, say: [question(NEW_PRICE, data)] }
+        : { step: "DONE", data, say: [{ key: "done" }] }) };
+      if (a === "not_tried") return { ...day5("not_tried"), step: "TRYING", data, say: [{ key: "trying" }] };
+      if (a === "failed" || a === "no")
+        return { ...(await toStory(data.tried_story ? skipStory(data, data.tried_story) : data, turn.lang, [{ key: "sorry_failed" }])), ...day5("failed") };
+      if (a === "ask_person") return toPerson(data); // she did not say how it went, so no outcome is recorded
+      return { step: "DAY5", data, say: [{ key: "pick_one" }] };
+    },
+  },
+  NEW_PRICE: numberStep(NEW_PRICE, newSum, (data) => ({ step: "DONE", data, say: [{ key: "done" }] })),
+  DONE: still("DONE"),
   ASKING: still("ASKING"), // she waits; accept_offer or the cron moves her on
   CHAT: { ...still("CHAT"), input: "talk" }, // notes go to the other person through chat.ts, never through handle
   H_WAITING: still("H_WAITING"),

@@ -32,4 +32,6 @@ export const why = (e: unknown) => {
   return `${(e as Error).message}: ${(inner as Error).message}`.slice(0, 300);
 };
 export const fakeProviders = () => process.env.PROVIDERS?.trim().toLowerCase() !== "real"; // a pasted value can carry a space or newline
-export const cap = (name: string, fallback: number) => Number(process.env[name]) || fallback;
+const cap = (name: string, fallback: number) => Number(process.env[name]) || fallback;
+/** The daily stops, in calls or rupees. Raise them in the settings when moving to paid plans. */
+export const dailyCaps = () => ({ gemini: cap("GEMINI_DAILY_CALLS", 400), groq: cap("GROQ_DAILY_CALLS", 80), sarvam: cap("SARVAM_DAILY_RUPEES", 15) });

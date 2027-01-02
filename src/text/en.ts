@@ -51,6 +51,12 @@ export const en = {
   helper_thanks: "Thank you for helping her today.",
   story_offer: "Would you share what you said as a story for other founders? Only your own words are in it, and the team reads it first.",
   trying: "Good. Try it this week. In 5 days I will ask whether it worked.",
+  day5_ask: "Hello again. Five days ago you said you would try something. Did it work?",
+  ask_new_price: "That is good news. What price do you sell one {unit} for now?",
+  new_sum: "At {price} rupees for one {unit}, if you still sell {units} a month, you now make {profit} rupees a month. Well done.",
+  new_sum_loss: "At {price} rupees for one {unit}, if you still sell {units} a month, you still lose {profit} rupees a month.",
+  sorry_failed: "Thank you for trying. Let us look for something else.",
+  done: "Thank you for telling me. I wish your business well.",
 
   // Buttons and labels
   yes: "Yes", no: "No",
@@ -66,6 +72,7 @@ export const en = {
   get_person: "Get a person", get_person_soon: "Talking to a person comes after we look at your numbers.",
   play: "Play", sound_on: "Sound on", sound_off: "Sound off",
   offline: "No internet. Your message is saved.",
+  delete_all: "Delete everything", delete_sure: "This deletes your account, your words and your recordings. It cannot be undone. Delete everything?",
   mic_refused: "The microphone is blocked. Tap the lock next to the address, allow the microphone, and try again. You can also type.",
   mic_missing: "This phone cannot record here. Please type.",
   error: "Something went wrong. Please try again.",
@@ -76,6 +83,7 @@ export const en = {
   by_jar: "By the jar", by_kilo: "By the kilo", by_customer: "By the customer",
   fix_price: "Fix the price first", bank_person: "Talk to a bank person", founder_person: "Talk to a founder",
   try_this: "I will try this", another: "Hear another", talk_someone: "Talk to someone", not_now: "Not now",
+  it_worked: "It worked", not_tried: "Not tried yet", it_failed: "It did not work", simulated: "Demo: 5 days skipped",
   loan_page: "Open the loan page",
   acc_material: "Materials", acc_packaging: "Packing", acc_fixed: "Monthly costs, {monthly} ÷ {units}",
   acc_full: "Full cost of one {unit}", acc_price: "You sell it for", acc_loss: "Loss on each {unit}", acc_gain: "Gain on each {unit}",

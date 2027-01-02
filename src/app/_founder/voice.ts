@@ -9,6 +9,7 @@ export function unlock() {
   player ??= new Audio();
   player.src = silence;
   player.play().catch(() => {});
+  if (typeof speechSynthesis !== "undefined") speechSynthesis.getVoices(); // Chrome loads the list on the first call, so it is ready when needed
 }
 
 let run = 0; // a new play or a stop ends the lines still queued

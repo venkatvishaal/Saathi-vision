@@ -1,4 +1,5 @@
 import "server-only";
+import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import type { Lang } from "@/contracts";
@@ -38,6 +39,20 @@ export async function requirePerson(): Promise<Person> {
   if (error) throw error;
   if (!data) throw new HttpError(401, "no_session");
   return data as Person;
+}
+
+/** Constant time, and never true when the secret is missing or short. */
+function sameSecret(got: string | null, secret = "") {
+  const a = Buffer.from(got ?? ""), b = Buffer.from(secret);
+  return b.length >= 16 && a.length === b.length && timingSafeEqual(a, b);
+}
+/** Only the team page knows this token. */
+export function requireTeam(req: Request) {
+  if (!sameSecret(req.headers.get("x-team-token"), process.env.TEAM_TOKEN)) throw new HttpError(401, "no_session");
+}
+/** Vercel's daily job sends CRON_SECRET as a bearer token. */
+export function requireCron(req: Request) {
+  if (!sameSecret(req.headers.get("authorization")?.replace(/^Bearer /, "") ?? null, process.env.CRON_SECRET)) throw new HttpError(401, "no_session");
 }
 
 /** Per-person limits live in Postgres, so they hold across every server. */

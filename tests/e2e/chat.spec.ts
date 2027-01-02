@@ -1,16 +1,17 @@
 // Phase A3: a founder (Tamil, phone size) and a helper (English, desktop) in two browsers, PROVIDERS=fake, live Supabase.
 // Run: npx playwright test tests/e2e/chat.spec.ts   (dev server on 3100, TEAM_TOKEN in .env.local)
-// Test helpers work in "repair", so real helpers are not offered these requests. Each test unverifies its helpers at the end.
+// Test helpers work in "repair", so real helpers are not offered these requests. Each test deletes its people at the end.
 import { expect as baseExpect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 
 process.loadEnvFile(".env.local");
 const base = process.env.E2E_URL ?? "http://localhost:3100";
 const expect = baseExpect.configure({ timeout: 20_000 });
 const team = { "x-team-token": process.env.TEAM_TOKEN! };
-const helpers: string[] = [];
+const helpers: string[] = [], pages: Page[] = [];
 
 async function person(browser: Browser, lang: "தமிழ்" | "English", size = { width: 1280, height: 800 }) {
   const page = await (await browser.newContext({ viewport: size })).newPage();
+  pages.push(page);
   await page.goto(base);
   await page.getByRole("button", { name: lang }).click(); // signs in anonymously
   await expect(page.getByRole("button", { name: /I need help|எனக்கு உதவி வேண்டும்/ })).toBeVisible();
@@ -42,7 +43,10 @@ async function apiHelper(browser: Browser, name: string) {
   expect((await a.post("/api/helper/free", { minutes: 60 })).status()).toBe(200);
   return { page, a, me };
 }
-test.afterEach(async ({ request }) => { for (const id of helpers.splice(0)) await verify(request, id, false); });
+test.afterEach(async ({ request }) => {
+  for (const id of helpers.splice(0)) await verify(request, id, false); // first, so none is matched if a delete fails
+  for (const page of pages.splice(0)) expect((await page.request.post(`${base}/api/delete-me`)).status()).toBe(200);
+});
 
 test("Tamil founder and English helper: sign-up, offer, accept, three notes each way, end, story draft", async ({ browser }) => {
   test.setTimeout(180_000);

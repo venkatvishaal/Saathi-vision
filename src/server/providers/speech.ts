@@ -1,13 +1,13 @@
 import "server-only";
 import type { Lang } from "@/contracts";
-import { call, cap, fakeProviders, why } from "./call";
+import { call, dailyCaps, fakeProviders, why } from "./call";
 import { askJson } from "./llm";
 
 const SARVAM = "https://api.sarvam.ai";
 const locale = (lang: Lang) => (lang === "ta" ? "ta-IN" : "en-IN");
 // shortcut: Sarvam spend is estimated in rupees (Rs 0.25 a clip, Rs 0.0015 a character); read the real bill weekly.
 const CLIP_RUPEES = 0.25, CHAR_RUPEES = 0.0015, TRANSLATE_RUPEES = 0.002;
-const sarvamCap = () => cap("SARVAM_DAILY_RUPEES", 15);
+const sarvamCap = () => dailyCaps().sarvam;
 
 /** Her recording as text. Null when Sarvam is down or stopped: she is asked to type it. */
 export async function toText(audio: Blob, lang: Lang): Promise<string | null> {

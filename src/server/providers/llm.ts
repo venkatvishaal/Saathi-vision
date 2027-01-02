@@ -1,13 +1,13 @@
 import "server-only";
 import OpenAI from "openai";
-import { call, cap, fakeProviders, why, TIMEOUT_MS } from "./call";
+import { call, dailyCaps, fakeProviders, why, TIMEOUT_MS } from "./call";
 
 /** Asks for one JSON object. Gemini first, then Groq. Null when both fail: the step then shows buttons. */
 export async function askJson(system: string, user: string): Promise<unknown | null> {
   if (fakeProviders()) return fakeJson(user);
   const tries = [
-    { name: "gemini", baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/", key: "GEMINI_API_KEY", model: "GEMINI_MODEL", cap: cap("GEMINI_DAILY_CALLS", 400) },
-    { name: "groq", baseURL: "https://api.groq.com/openai/v1", key: "GROQ_API_KEY", model: "GROQ_MODEL", cap: cap("GROQ_DAILY_CALLS", 80) },
+    { name: "gemini", baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/", key: "GEMINI_API_KEY", model: "GEMINI_MODEL", cap: dailyCaps().gemini },
+    { name: "groq", baseURL: "https://api.groq.com/openai/v1", key: "GROQ_API_KEY", model: "GROQ_MODEL", cap: dailyCaps().groq },
   ];
   for (const p of tries) {
     try {

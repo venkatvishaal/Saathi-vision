@@ -5,7 +5,7 @@ import { browserClient } from "@/lib/supabase";
 import type { TextKey } from "@/text";
 
 export interface Pending { clientId: string; label: string; text?: string; choice?: string; clip?: Blob; failed: boolean }
-const SAVED = "saathi.pending";
+export const SAVED = "saathi.pending";
 const POLL_MS = 4_000;
 
 const mergeById = (a: FeedMessage[], b: FeedMessage[]) => {

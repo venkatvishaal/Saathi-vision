@@ -11,6 +11,8 @@ test.use({
   permissions: ["microphone"],
 });
 
+test.afterEach(async ({ page }) => { expect((await page.request.post(`${base}/api/delete-me`)).status()).toBe(200); }); // no test people left
+
 const noSidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 for (const size of [{ width: 360, height: 780 }, { width: 1280, height: 800 }]) {

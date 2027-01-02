@@ -11,6 +11,8 @@ const defaults: Record<string, () => Row> = {
   requests: () => ({ status: "asking", created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 180_000).toISOString() }),
   offers: () => ({ status: "sent", why: [] }),
   chats: () => ({ id: crypto.randomUUID(), ended_at: null, reported: false }),
+  followups: () => ({ id: crypto.randomUUID(), status: "waiting", story_id: null, helper_id: null, outcome: null, simulated: false,
+    due_at: new Date(Date.now() + 5 * 86_400_000).toISOString() }),
   stories: () => ({ approved: false, worked_count: 0, is_demo: false }),
 };
 
@@ -19,6 +21,7 @@ export function fakeDb() {
   let nextId = 1;
   const rpc: Record<string, (args: Row) => unknown> = { allow_action: () => true, spend: () => true };
   const files = new Map<string, Blob>();
+  const madeAt = new Map<string, string>(); // when a test needs an old file
   const log: string[] = []; // writes in the order they ran, for order tests
 
   function from(name: string) {
@@ -58,6 +61,8 @@ export function fakeDb() {
       select: () => q,
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), q),
       gt: (c: string, v: number | string) => (filters.push((r) => r[c] != null && (r[c] as number) > (v as number)), q),
+      lt: (c: string, v: number | string) => (filters.push((r) => r[c] != null && (r[c] as number) < (v as number)), q),
+      not: (c: string, _is: "is", v: null) => (filters.push((r) => (r[c] ?? null) !== v), q),
       in: (c: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[c])), q),
       // An embedded column ("chats.ended_at") is absent from fake rows, so it reads as null.
       is: (c: string, v: null | boolean) => (filters.push((r) => (r[c] ?? null) === v), q),
@@ -82,17 +87,37 @@ export function fakeDb() {
       const f = files.get(`${id}/${path}`);
       return f ? { data: f, error: null } : { data: null, error: { message: "not found" } };
     },
+    // One level at a time, as Storage does: a folder has no created_at.
+    list: async (folder: string, o: { limit: number; offset: number }) => {
+      const at = folder ? `${id}/${folder}/` : `${id}/`, seen = new Map<string, string | null>();
+      for (const path of files.keys()) if (path.startsWith(at)) {
+        const [name, more] = path.slice(at.length).split("/");
+        seen.set(name!, more === undefined ? madeAt.get(path) ?? new Date().toISOString() : null);
+      }
+      return { data: [...seen].sort().slice(o.offset, o.offset + o.limit).map(([name, created_at]) => ({ name, created_at })), error: null };
+    },
+    remove: async (paths: string[]) => (paths.forEach((p) => files.delete(`${id}/${p}`)), { data: [], error: null }),
     createSignedUrl: async (path: string, seconds: number) => files.has(`${id}/${path}`)
       ? { data: { signedUrl: `https://files.test/${id}/${path}?expires=${seconds}` }, error: null }
       : { data: null, error: { message: "Object not found" } },
   });
 
+  /** The cascades of the core migration that start at a person. */
+  async function deleteUser(id: string) {
+    const gone = (r: Row) => [r.id, r.person_id, r.founder_id, r.feed_id].includes(id);
+    const chats = new Set((tables.chats ?? []).filter((c) => gone(c) || c.helper_id === id).map((c) => c.id));
+    for (const [name, rows] of Object.entries(tables)) tables[name] = rows.filter((r) => !gone(r) && !chats.has(r.chat_id as string)
+      && !(name === "chats" && chats.has(r.id)) && !(name === "offers" && r.helper_id === id));
+    return { data: {}, error: null };
+  }
+
   return {
-    tables, rpc, files, log,
+    tables, rpc, files, madeAt, log,
     client: {
       from,
       rpc: async (fn: string, args: Row) => ({ data: rpc[fn]?.(args) ?? null, error: null }),
       storage: { from: bucket },
+      auth: { admin: { deleteUser } },
     },
   };
 }
