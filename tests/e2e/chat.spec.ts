@@ -1,6 +1,6 @@
 // Phase A3: a founder (Tamil, phone size) and a helper (English, desktop) in two browsers, PROVIDERS=fake, live Supabase.
 // Run: npx playwright test tests/e2e/chat.spec.ts   (dev server on 3100, TEAM_TOKEN in .env.local)
-// Test helpers work in "repair", so real helpers are not offered these requests. Each test deletes its people at the end.
+// Test helpers work in "repair". A real helper who is free and has a similar approved story could still be offered these requests. Each test deletes its people at the end.
 import { expect as baseExpect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 
 process.loadEnvFile(".env.local");

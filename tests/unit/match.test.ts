@@ -8,22 +8,41 @@ const want = (more: Partial<Want> = {}): Want => ({ kind: "advice", field: "food
   district: "Madurai", state: null, country: "India", ...more });
 const ids = (list: { id: string }[]) => list.map((h) => h.id);
 
-test("a local question puts her district first, even over a better score", () => {
-  const far = helper("a", { years: 10, stories: [{ problem: "pricing", approved: true }] });
-  const near = helper("b", { field: "farming", district: " madurai " });
-  expect(ids(rankHelpers([far, near], want({ isLocal: true })))).toEqual(["b", "a"]);
-  expect(rankHelpers([near], want({ isLocal: true }))[0]!.why).toEqual(["related_field", "near"]);
+const told = (problem: string, approved = true) => [{ problem, approved }];
+
+test("the right person: her own work and this very problem solved, so nobody else is asked", () => {
+  const right = helper("z", { stories: told("pricing") });
+  const others = [helper("a", { years: 30 }), helper("b", { field: "repair", years: 30, stories: told("pricing") }),
+    helper("c", { years: 30, stories: told("pricing", false) })]; // an unapproved story is no proof
+  const list = rankHelpers([...others, right], want());
+  expect(list.map((h) => [h.id, h.why])).toEqual([["z", ["same_field", "solved"]]]);
+  expect(JSON.stringify(list)).not.toMatch(/points/); // reasons only, never points
 });
 
-test("a know-how question takes the best score from anywhere", () => {
-  const near = helper("a", { district: "Madurai" }); // 40 + 0 + 5 = 45
-  const solved = helper("b", { stories: [{ problem: "pricing", approved: true }], years: 12 }); // 40 + 25 + 10 + 5 = 80
-  const unapproved = helper("c", { stories: [{ problem: "pricing", approved: false }], years: 12 }); // 40 + 10 + 5 = 55
-  const reliable = helper("d", { asked_count: 4, helped_count: 4 }); // 40 + 10 = 50
-  const list = rankHelpers([near, solved, unapproved, reliable], want());
-  expect(ids(list)).toEqual(["b", "c", "d"]);
-  expect(list[0]!.why).toEqual(["same_field", "solved", "experienced"]);
-  expect(JSON.stringify(list)).not.toMatch(/points|\b80\b/); // reasons only, never points
+test("nobody right is free: stories from any work come first, then founders in the same or related work", () => {
+  const list = [helper("same-work", { years: 2 }), helper("solved-elsewhere", { field: "repair", stories: told("pricing") }),
+    helper("similar-elsewhere", { field: "digital", stories: told("competition") }), helper("related", { field: "retail" }),
+    helper("stranger", { field: "digital", years: 40, stories: told("staff") }), helper("banker", { work_kind: "banker" }),
+    helper("other-job", { work_kind: "other" })];
+  const ranked = rankHelpers(list, want(), 10);
+  expect(ranked.map((h) => [h.id, h.why])).toEqual([["solved-elsewhere", ["solved"]], ["same-work", ["same_field"]],
+    ["similar-elsewhere", ["similar"]], ["related", ["related_field"]]]);
+  expect(rankHelpers(list, want())).toHaveLength(3);
+  expect(rankHelpers([helper("x", { field: "digital" })], want())).toEqual([]); // nothing in common: not asked
+});
+
+test("a real money need goes to a bank person, else to people whose story is about money", () => {
+  const banker = helper("bank", { work_kind: "banker", field: "repair" }), plain = helper("plain"), lent = helper("lent", { field: "digital", stories: told("money") });
+  const money = want({ kind: "money", problem: "money" });
+  expect(ids(rankHelpers([plain, lent, banker], money))).toEqual(["bank"]);
+  expect(ids(rankHelpers([plain, lent], money))).toEqual(["lent"]);
+});
+
+test("a local question puts her district first inside the group", () => {
+  const far = helper("a", { years: 10 }), near = helper("b", { field: "farming", district: " madurai " });
+  expect(ids(rankHelpers([far, near], want({ isLocal: true })))).toEqual(["b", "a"]);
+  expect(rankHelpers([near], want({ isLocal: true }))[0]!.why).toEqual(["related_field", "near"]);
+  expect(ids(rankHelpers([near, far], want()))).toEqual(["a", "b"]);
 });
 
 test("ties go to the lower id, so the answer is always the same", () => {
@@ -35,15 +54,8 @@ const person = (id: string, more: Record<string, unknown>) =>
   ({ id, role: "helper", lang: "en", work_kind: "founder", field: "food", verified: true, free_until: soon, years: 0, asked_count: 0, helped_count: 0, ...more });
 beforeEach(reset);
 
-test("only verified helpers who are free now, in the same or a related field", async () => {
-  fake.db.tables.people = [person("ok", {}), person("related", { field: "retail" }), person("unverified", { verified: false }),
-    person("busy-later", { free_until: gone }), person("never-free", { free_until: null }), person("other-field", { field: "repair" }),
-    person("a-founder", { role: "founder" }), person("banker", { work_kind: "banker" })];
-  expect(ids(await findHelpers("advice", "food")).sort()).toEqual(["ok", "related"]);
-});
-
-test("money needs a banker, from any field", async () => {
-  fake.db.tables.people = [person("founder", {}), person("banker", { work_kind: "banker", field: "repair" }),
-    person("banker-unverified", { work_kind: "banker", verified: false })];
-  expect(ids(await findHelpers("money", "food"))).toEqual(["banker"]);
+test("only verified helpers who are free now", async () => {
+  fake.db.tables.people = [person("ok", {}), person("any-field", { field: "repair" }), person("unverified", { verified: false }),
+    person("busy-later", { free_until: gone }), person("never-free", { free_until: null }), person("a-founder", { role: "founder" })];
+  expect(ids(await findHelpers()).sort()).toEqual(["any-field", "ok"]);
 });

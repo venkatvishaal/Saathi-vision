@@ -5,7 +5,7 @@ import { findCause, numberInWords, runCheck } from "@/rules";
 import { pickStory } from "@/stories";
 import { rupees, t, type TextKey } from "@/text";
 import { db } from "../db";
-import { findHelpers, rankHelpers, type Picked } from "../match";
+import { findHelpers, hasBanker, rankHelpers, type Picked } from "../match";
 import { allow } from "../session";
 import { isPlainNumber, understand } from "../understand";
 
@@ -131,7 +131,9 @@ async function afterNumbers(data: Data, lang: Lang): Promise<Outcome> {
     ? { key: "cause_thin", vars: { unit, gain: rupees(result.perUnitPaise) } }
     : { key: asked === "money" ? "cause_loss_loan" : "cause_loss",
         vars: { unit, cost: rupees(result.fullCostPaise), price: rupees(input.pricePaise), loss: rupees(-result.perUnitPaise) } };
-  return { step: "CAUSE", data: { ...next, cause: cause.code, help_kind: cause.kind, story_problem: "pricing" }, say: [book, line], check };
+  // She may still pick the bank, but only if a bank person has joined.
+  const bank = asked === "money" && await hasBanker();
+  return { step: "CAUSE", data: { ...next, cause: cause.code, help_kind: cause.kind, story_problem: "pricing", bank }, say: [book, line], check };
 }
 
 async function help(cause: Cause, data: Data, lang: Lang, before: Said[]): Promise<Outcome> {
@@ -151,27 +153,31 @@ async function fixPrice(data: Data, lang: Lang): Promise<Outcome> {
     vars: { unit, price: rupees(price), units: input.unitsPerMonth.toLocaleString("en-IN"), profit: rupees(after.monthlyProfitPaise) } }] };
 }
 
-const toPerson = (data: Data): Outcome =>
-  ({ step: "PERSON_YES", data: { ...data, person_kind: data.asked_for === "money" || data.help_kind === "money" ? "money" : "advice" },
+/** The real cause decides who can help. What she asked for counts only before the cause is known, or when she picks the bank. */
+const toPerson = (data: Data, kind: unknown = data.help_kind ?? data.asked_for): Outcome =>
+  ({ step: "PERSON_YES", data: { ...data, person_kind: kind === "money" ? "money" : "advice", asked_ids: [] },
     say: [{ key: "ask_connect" }] });
 /** The story is named only when she came from one, so a price fix or a chat never credits an old story. */
 const trying = (data: Data, story: string | null): Outcome =>
   ({ step: "TRYING", data: { ...data, tried_story: story }, say: [{ key: "trying" }], tryStory: story });
 const skipStory = (data: Data, id: unknown): Data => ({ ...data, skip_ids: [...((data.skip_ids as string[] | undefined) ?? []), id] });
 
-/** Her yes to a person: code picks up to 3 verified free helpers. Nobody free means she hears so at once. */
+/** Her yes to a person: code picks up to 3 verified free helpers, new ones first if she asks again. Nobody free means she hears so at once. */
 async function askPeople(data: Data, personId: string): Promise<Outcome> {
   if (!(await allow(personId, "request", 5, 86_400))) return { step: "NOBODY_FREE", data, say: [{ key: "too_many_requests" }] };
   const kind = data.person_kind === "money" ? "money" : "advice";
   const field = Field.safeParse(data.field).data ?? null;
-  const problem = Problem.safeParse(data.story_problem).data ?? Problem.safeParse(data.problem).data ?? null;
+  const problem = kind === "money" ? "money" : Problem.safeParse(data.story_problem).data ?? Problem.safeParse(data.problem).data ?? null;
   const district = typeof data.district === "string" ? data.district : null;
   const isLocal = data.is_local === true;
-  const helpers = rankHelpers(await findHelpers(kind, field), { kind, field, problem, isLocal, district, state: null, country: "India" });
+  const want = { kind, field, problem, isLocal, district, state: null, country: "India" } as const;
+  const free = await findHelpers(), asked = (data.asked_ids as string[] | undefined) ?? [];
+  const fresh = rankHelpers(free.filter((h) => !asked.includes(h.id)), want);
+  const helpers = fresh.length ? fresh : rankHelpers(free, want);
   if (!helpers.length) return { step: "NOBODY_FREE", data, say: [{ key: "nobody_free" }] };
   const id = crypto.randomUUID();
   const summary = (typeof data.summary_en === "string" ? data.summary_en : "").slice(0, 300); // from masked words
-  return { step: "ASKING", data: { ...data, request_id: id, chat_id: null }, say: [{ key: "asking", vars: { n: helpers.length } }],
+  return { step: "ASKING", data: { ...data, request_id: id, chat_id: null, asked_ids: [...asked, ...helpers.map((h) => h.id)] }, say: [{ key: "asking", vars: { n: helpers.length } }],
     ask: { id, kind, field, problem, cause: typeof data.cause === "string" ? data.cause : null, summary, isLocal, district, helpers } };
 }
 
@@ -275,8 +281,10 @@ export const steps: Record<string, Step> = {
 
   CAUSE: {
     input: "talk",
-    choices: (lang, data) => pick(lang, ["fix", "fix_price"], ["person", data.asked_for === "money" ? "bank_person" : "founder_person"]),
+    choices: (lang, data) => pick(lang, ["fix", "fix_price"], ["person", "founder_person"],
+      ...(data.bank ? [["bank", "bank_person"] as [string, TextKey]] : [])),
     async handle(turn, data) {
+      if (turn.choice === "bank" || (data.bank && /bank|வங்கி/iu.test(turn.text ?? ""))) return toPerson(data, "money");
       const a = await heard(turn, `${t("en", "fix_price")}, or talk to a person?`);
       if (a === "person" || a === "ask_person") return toPerson(data); // her choice wins, even after a loss
       if (a === "fix" || a === "yes") return fixPrice(data, turn.lang);

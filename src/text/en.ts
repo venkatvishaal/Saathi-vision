@@ -92,7 +92,7 @@ export const en = {
   problem_pricing: "pricing", problem_customers: "finding customers", problem_suppliers: "suppliers", problem_money: "money",
   problem_licences: "licences", problem_quality: "quality", problem_staff: "staff", problem_family_time: "family time",
   problem_competition: "competition", problem_growth: "growing the business",
-  why_same_field: "Same work", why_related_field: "Related work", why_solved: "Solved this before", why_near: "Near her",
+  why_same_field: "Same work", why_related_field: "Related work", why_solved: "Solved this before", why_similar: "Solved something similar", why_near: "Near her",
   why_experienced: "Years of experience",
   place_unknown: "somewhere in India", default_state: "Tamil Nadu",
   helper_title: "Help other founders", your_name: "Your name", work_kind: "What do you do?",

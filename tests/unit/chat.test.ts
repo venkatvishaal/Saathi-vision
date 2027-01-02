@@ -114,7 +114,7 @@ test("a report ends the chat and takes the helper out of matching", async () => 
   expect(fake.db.tables.chats![0]!.ended_at).not.toBeNull();
   const helper = fake.db.tables.people!.find((p) => p.id === h1)!;
   expect([helper.verified, helper.helped_count]).toEqual([false, 0]);
-  expect((await findHelpers("advice", "food")).map((h) => h.id)).toEqual([h2]);
+  expect((await findHelpers()).map((h) => h.id)).toEqual([h2]);
   expect(keys(h1).at(-1)).toBe("chat_ended"); // no thanks and no story offer after a report
   signIn(h1);
   expect((await end(post({ report: false }))).status).toBe(409);

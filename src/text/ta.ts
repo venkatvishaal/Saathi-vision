@@ -92,7 +92,7 @@ export const ta: Record<TextKey, string> = {
   problem_pricing: "விலை", problem_customers: "வாடிக்கையாளர்கள்", problem_suppliers: "சப்ளையர்கள்", problem_money: "பணம்",
   problem_licences: "உரிமங்கள்", problem_quality: "தரம்", problem_staff: "வேலையாட்கள்", problem_family_time: "குடும்ப நேரம்",
   problem_competition: "போட்டி", problem_growth: "தொழில் வளர்ச்சி",
-  why_same_field: "அதே தொழில்", why_related_field: "தொடர்புடைய தொழில்", why_solved: "இதை முன்பே தீர்த்தவர்", why_near: "அருகில் உள்ளவர்",
+  why_same_field: "அதே தொழில்", why_related_field: "தொடர்புடைய தொழில்", why_solved: "இதை முன்பே தீர்த்தவர்", why_similar: "இது போன்றதை தீர்த்தவர்", why_near: "அருகில் உள்ளவர்",
   why_experienced: "பல வருட அனுபவம்",
   place_unknown: "இந்தியாவில் எங்கோ", default_state: "தமிழ்நாடு",
   helper_title: "மற்ற தொழில்முனைவோருக்கு உதவுங்கள்", your_name: "உங்கள் பெயர்", work_kind: "நீங்கள் என்ன செய்கிறீர்கள்?",

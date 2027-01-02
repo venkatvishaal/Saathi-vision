@@ -1,5 +1,6 @@
 import { post, fake, reset, signIn } from "./setup";
 import { beforeEach, expect, test } from "vitest";
+import { addHelper } from "./flow";
 import { POST as join } from "@/app/api/join/route";
 import { POST as say } from "@/app/api/say/route";
 import { POST as choose } from "@/app/api/choose/route";
@@ -85,7 +86,7 @@ async function meena() {
 }
 const ids = (s: { choices: { id: string }[] }) => s.choices.map((c) => c.id);
 
-test("typed worked example: she loses Rs 5 a jar, the sum is saved, and she may pick the bank person", async () => {
+test("typed worked example: she loses Rs 5 a jar, the sum is saved, and she may pick a founder; no bank person has joined, so none is offered", async () => {
   let s = await meena();
   expect(s.step).toBe("CAUSE");
   expect(last(s)).toBe("One jar costs you 95 rupees and you sell it for 90. You lose 5 rupees each time. A loan would add to this.");
@@ -93,9 +94,31 @@ test("typed worked example: she loses Rs 5 a jar, the sum is saved, and she may 
   expect(s.account).toMatchObject({ unitName: "jar", input: { pricePaise: 9000, unitsPerMonth: 150 },
     result: { fullCostPaise: 9500, perUnitPaise: -500, suggestedPricePaise: 12000 } });
   expect(fake.db.tables.checks).toEqual([expect.objectContaining({ founder_id: her, cause: "BELOW_COST" })]);
-  expect(s.choices.map((c: { label: string }) => c.label)).toEqual(["Fix the price first", "Talk to a bank person"]);
+  expect(s.choices.map((c: { label: string }) => c.label)).toEqual(["Fix the price first", "Talk to a founder"]);
   s = await tap("person");
   expect([s.step, last(s)]).toEqual(["PERSON_YES", expect.stringMatching(/^Shall I ask up to 3 people/)]);
+});
+
+test("her price is the real problem, so a founder is asked, not the banker; the bank is asked when she picks it", async () => {
+  const founder = "aaaaaaaa-0000-4000-8000-000000000001", banker = "aaaaaaaa-0000-4000-8000-000000000002";
+  for (const [say, asked, want] of [[() => tap("person"), founder, { kind: "advice", problem: "pricing" }],
+    [() => tap("bank"), banker, { kind: "money", problem: "money" }], [() => typed("I want the bank"), banker, { kind: "money", problem: "money" }]] as const) {
+    reset(); signIn(her);
+    addHelper(founder); addHelper(banker, { work_kind: "banker" });
+    await meena(); await say();
+    expect((await tap("yes")).step).toBe("ASKING");
+    expect(fake.db.tables.offers!.map((o) => o.helper_id)).toEqual([asked]);
+    expect(fake.db.tables.requests![0]).toMatchObject(want);
+  }
+});
+
+test("the bank button shows when a verified bank person has joined, free or not", async () => {
+  const banker = "aaaaaaaa-0000-4000-8000-000000000002";
+  for (const [more, shown] of [[{ free_until: null }, true], [{}, true], [{ verified: false }, false]] as const) {
+    reset(); signIn(her);
+    addHelper(banker, { work_kind: "banker", ...more });
+    expect(ids(await meena())).toEqual(shown ? ["fix", "person", "bank"] : ["fix", "person"]);
+  }
 });
 
 test("a spoken number is read back and used only after a yes; 'no, 95' replaces it", async () => {

@@ -52,6 +52,21 @@ test("nobody free: she hears so at once, and no request is written", async () =>
   expect(fake.db.tables.requests).toHaveLength(1);
 });
 
+test("asking again goes to new people first, then to the same ones", async () => {
+  addHelper(h1, { stories: [{ problem: "customers", approved: true }] }); addHelper(h2);
+  await toPersonYes();
+  const asked = async (choice: string) => {
+    fake.db.tables.offers = [];
+    await tap(choice);
+    Object.assign(fake.db.tables.requests!.at(-1)!, { status: "expired" }); // what expire_requests does after 3 minutes
+    Object.assign(fake.db.tables.conversations!.find((c) => c.person_id === her)!, { step: "NOBODY_FREE" });
+    return fake.db.tables.offers!.map((o) => o.helper_id);
+  };
+  expect(await asked("yes")).toEqual([h1]); // solved it in her own work
+  expect(await asked("again")).toEqual([h2]); // nobody else did, so a founder in her work
+  expect(await asked("again")).toEqual([h1]);
+});
+
 test("a sixth request in a day is refused kindly", async () => {
   addHelper(h1);
   await toPersonYes();
