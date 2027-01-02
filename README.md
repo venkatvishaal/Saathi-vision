@@ -21,7 +21,9 @@ The system design is in `docs/ARCHITECTURE.md`.
 ## Where generative AI is used
 Gemini turns free speech into a small checked form. Sarvam handles speech and translation. Sums, causes, matches and scheme rules are plain code, so no figure is made up.
 
-<!-- Phase B3: measured accuracy and load test results -->
+**Measured accuracy (2 January 2027):** the right kind of help on 14 of 15 held-back problems (93.3%), run once after the prompt was fixed. On the 35 problems used to tune the prompt it was 17 before and 35 after. We wrote all 50 ourselves, in English and Tamil, so they are synthetic and the set is small. Every case and miss is in `eval/`.
+
+<!-- Load test: add the figures from a preview deployment here (tests/load/run.ts) -->
 
 ## Run it
 Needs Node 22. `npm install`, copy `.env.example` to `.env.local`, then `npm run dev`. With `PROVIDERS=fake` no AI keys are needed. Full steps are in `docs/DEPLOYMENT.md`.
