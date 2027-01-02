@@ -9,6 +9,9 @@ const locale = (lang: Lang) => (lang === "ta" ? "ta-IN" : "en-IN");
 const CLIP_RUPEES = 0.25, CHAR_RUPEES = 0.0015, TRANSLATE_RUPEES = 0.002;
 const sarvamCap = () => dailyCaps().sarvam;
 
+// Words Sarvam should expect in Tamil: without them it heard ஊறுகாய் as "பூர்காய்". At most 50, saaras:v4 only.
+const KEYTERMS = ["ஊறுகாய்", "அப்பளம்", "வடகம்", "மசாலா பொடி", "இட்லி மாவு", "தையல்", "பிளவுஸ்", "கைத்தறி", "சேலை", "அழகு நிலையம்", "முத்ரா கடன்", "சுய உதவிக் குழு"];
+
 /** Her recording as text. Null when Sarvam is down or stopped: she is asked to type it. */
 export async function toText(audio: Blob, lang: Lang): Promise<string | null> {
   if (fakeProviders()) return fakeHeard(audio);
@@ -19,6 +22,7 @@ export async function toText(audio: Blob, lang: Lang): Promise<string | null> {
       form.append("model", "saaras:v4");
       form.append("mode", "transcribe");
       form.append("language_code", locale(lang));
+      if (lang === "ta") form.append("keyterms", JSON.stringify(KEYTERMS));
       const res = await fetch(`${SARVAM}/speech-to-text`, { method: "POST", headers: { "api-subscription-key": process.env.SARVAM_API_KEY! }, body: form, signal });
       if (!res.ok) throw new Error(`sarvam stt ${res.status} ${(await res.text()).slice(0, 200)}`);
       const { transcript } = await res.json() as { transcript?: string };

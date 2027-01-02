@@ -60,3 +60,13 @@ test("speech works when Sarvam answers", async () => {
   expect(await toText(clip, "ta")).toBe("ஊறுகாய் விற்கவில்லை");
   expect(Buffer.from((await toVoice("hi", "en"))!).toString()).toBe("mp3");
 });
+
+test("Tamil speech is sent with the business words to expect, English without", async () => {
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => json({ transcript: "ok" }));
+  vi.stubGlobal("fetch", fetch);
+  await toText(clip, "ta");
+  await toText(clip, "en");
+  const [ta, en] = fetch.mock.calls.map(([, init]) => (init.body as FormData).get("keyterms"));
+  expect(JSON.parse(ta as string)).toContain("ஊறுகாய்");
+  expect(en).toBeNull();
+});
