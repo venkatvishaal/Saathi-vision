@@ -8,7 +8,7 @@ import { Founder } from "./Founder";
 import { unlock } from "./voice";
 
 type View = "loading" | "lang" | "role" | "helper" | "founder";
-const big = "min-h-14 w-full rounded border-2 border-ink px-4 text-xl font-semibold";
+const big = "min-h-16 w-full rounded bg-paper px-5 py-3 text-left text-2xl leading-snug font-semibold text-cloth active:bg-rule";
 
 /** First visit: language, then founder or helper. A returning person goes straight to her conversation. */
 export function Saathi() {
@@ -53,22 +53,34 @@ export function Saathi() {
     </main>
   );
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-4 p-6">
+    <main className="min-h-dvh bg-cloth text-paper">
+      <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col justify-between gap-10 px-6 pt-14 pb-10 min-[900px]:grid min-[900px]:grid-cols-[1fr_22rem] min-[900px]:items-center min-[900px]:gap-16">
+      <div>
+        <h1 className="text-[clamp(4.5rem,25vw,9rem)] leading-[1.15] font-bold">{t(lang, "saathi")}</h1>
+        {view === "role" ? <p className="mt-4 max-w-md text-2xl leading-snug">{t(lang, "promise")}</p> : (
+          <>
+            <p lang="ta" className="mt-4 max-w-md text-xl leading-snug">{t("ta", "promise")}</p>
+            <p lang="en" className="mt-4 max-w-md text-xl leading-snug">{t("en", "promise")}</p>
+          </>
+        )}
+      </div>
+      <div className="flex flex-col gap-3">
       {view === "lang" && (
         <>
-          <h1 className="text-[26px] leading-snug">{t("ta", "pick_lang")}<br /><span lang="en">{t("en", "pick_lang")}</span></h1>
+          <h2 className="sr-only">{t("ta", "pick_lang")} <span lang="en">{t("en", "pick_lang")}</span></h2>
           <button type="button" lang="ta" className={big} onClick={() => void pickLang("ta")}>{t("ta", "lang_name")}</button>
           <button type="button" lang="en" className={big} onClick={() => void pickLang("en")}>{t("en", "lang_name")}</button>
         </>
       )}
       {view === "role" && (
         <>
-          <h1 className="text-[26px] font-semibold text-cloth">{t(lang, "saathi")}</h1>
           <button type="button" autoFocus className={big} onClick={() => void needHelp()}>{t(lang, "need_help")}</button>
           <button type="button" className={big} onClick={() => setView("helper")}>{t(lang, "can_help")}</button>
         </>
       )}
-      <p role="status" className="min-h-7 text-pencil">{view === "loading" ? t(lang, "one_moment") : note ? t(lang, note) : ""}</p>
+      <p role="status" className="min-h-7">{view === "loading" ? t(lang, "one_moment") : note ? t(lang, note) : ""}</p>
+      </div>
+      </div>
     </main>
   );
 }
