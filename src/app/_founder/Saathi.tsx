@@ -1,14 +1,16 @@
 "use client";
 import { useEffect, useState } from "react";
-import type { AppState, Lang } from "@/contracts";
+import type { AppState, Lang, Problem } from "@/contracts";
 import { browserClient } from "@/lib/supabase";
 import { t } from "@/text";
 import { SignUp } from "../_helper/SignUp";
 import { Founder } from "./Founder";
+import { listOf, Troubles } from "./Troubles";
 import { unlock } from "./voice";
 
 type View = "loading" | "lang" | "role" | "helper" | "founder";
-const big = "min-h-16 w-full rounded bg-paper px-5 py-3 text-left text-2xl leading-snug font-semibold text-cloth active:bg-rule";
+const main = "min-h-16 w-full rounded bg-cloth px-4 py-3 text-xl leading-snug font-semibold text-paper min-[900px]:text-2xl active:bg-ink";
+const quiet = "min-h-12 w-full text-lg leading-snug font-medium underline underline-offset-4";
 
 /** First visit: language, then founder or helper. A returning person goes straight to her conversation. */
 export function Saathi() {
@@ -16,6 +18,7 @@ export function Saathi() {
   const [lang, setLang] = useState<Lang>("ta");
   const [state, setState] = useState<AppState | null>(null);
   const [fresh, setFresh] = useState(false);
+  const [picked, setPicked] = useState<Problem[]>([]);
   const [note, setNote] = useState<"error" | "offline" | null>(null);
 
   useEffect(() => {
@@ -46,40 +49,49 @@ export function Saathi() {
     setState(await res.json()); setFresh(true); setView("founder");
   }
 
-  if (view === "founder" && state) return <Founder first={state} fresh={fresh} />;
+  if (view === "founder" && state) return <Founder first={state} fresh={fresh} opening={fresh && state.me.role === "founder" && picked.length ? t(lang, "my_trouble", { list: listOf(lang, picked) }) : undefined} />;
   if (view === "helper") return (
     <main className="mx-auto w-full max-w-md p-6">
       <SignUp lang={lang} onJoined={(s) => { setState(s); setFresh(true); setView("founder"); }} />
     </main>
   );
+  const status = <p role="status" className="text-pencil">{view === "loading" ? t(lang, "one_moment") : note ? t(lang, note) : ""}</p>;
+  // A returning person waits here for a moment, so it shows no opening she would then lose.
+  if (view === "loading") return <main className="flex min-h-dvh flex-col items-center justify-center gap-2"><p className="text-6xl font-bold text-cloth">{t(lang, "saathi")}</p>{status}</main>;
+  const picking = view === "lang";
   return (
-    <main className="min-h-dvh bg-cloth text-paper">
-      <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col justify-between gap-10 px-6 pt-14 pb-10 min-[900px]:grid min-[900px]:grid-cols-[1fr_22rem] min-[900px]:items-center min-[900px]:gap-16">
-      <div>
-        <h1 className="text-[clamp(4.5rem,25vw,9rem)] leading-[1.15] font-bold">{t(lang, "saathi")}</h1>
-        {view === "role" ? <p className="mt-4 max-w-md text-2xl leading-snug">{t(lang, "promise")}</p> : (
-          <>
-            <p lang="ta" className="mt-4 max-w-md text-xl leading-snug">{t("ta", "promise")}</p>
-            <p lang="en" className="mt-4 max-w-md text-xl leading-snug">{t("en", "promise")}</p>
-          </>
-        )}
+    <main className="flex min-h-dvh flex-col min-[900px]:grid min-[900px]:grid-cols-2">
+      <div className="contents min-[900px]:flex min-[900px]:flex-col min-[900px]:justify-center min-[900px]:gap-8 min-[900px]:px-[max(2rem,calc(50vw-38rem))] min-[900px]:pr-12">
+        <div className="px-4 pt-4 min-[900px]:px-0">
+          <p className="text-2xl font-bold text-cloth min-[900px]:text-4xl">{t(lang, "saathi")}</p>
+          <h1 className="mt-1 text-[32px] leading-tight font-bold min-[900px]:mt-6 min-[900px]:text-[56px]">{t(lang, "cover_ask")}</h1>
+          <p className="text-lg min-[900px]:mt-2 min-[900px]:text-2xl">{t(lang, "cover_tap")}</p>
+          {picking && <p lang="en" className="leading-snug min-[900px]:mt-2 min-[900px]:text-xl">{t("en", "cover_ask")} {t("en", "cover_tap")}</p>}
+        </div>
+        <div className="sticky bottom-0 order-4 mt-auto border-t-2 border-rule bg-paper px-4 py-2 min-[900px]:static min-[900px]:order-none min-[900px]:mt-0 min-[900px]:border-0 min-[900px]:p-0">
+          <p aria-live="polite" className={picked.length ? "pb-2 text-lg leading-snug font-medium" : ""}>{picked.length ? t(lang, "cover_start", { list: listOf(lang, picked) }) : ""}</p>
+          {picking ? (
+            <div className="grid grid-cols-2 gap-3">
+              <h2 className="sr-only">{t("ta", "pick_lang")} <span lang="en">{t("en", "pick_lang")}</span></h2>
+              <button type="button" lang="ta" className={main} onClick={() => void pickLang("ta")}>{t("ta", "lang_name")}</button>
+              <button type="button" lang="en" className={main} onClick={() => void pickLang("en")}>{t("en", "lang_name")}</button>
+            </div>
+          ) : (
+            <>
+              <button type="button" autoFocus className={main} onClick={() => void needHelp()}>{t(lang, "need_help")}</button>
+              <button type="button" className={quiet} onClick={() => setView("helper")}>{t(lang, "can_help")}</button>
+            </>
+          )}
+          {status}
+        </div>
+        <div className="order-3 flex flex-col gap-2 px-4 py-4 min-[900px]:order-none min-[900px]:p-0">
+          <p className="text-lg leading-snug">{t(lang, "promise")}</p>
+          <p className="text-pencil">{t(lang, "cover_trust")}</p>
+          {picking && <p lang="en" className="text-pencil">{t("en", "promise")} {t("en", "cover_trust")}</p>}
+        </div>
       </div>
-      <div className="flex flex-col gap-3">
-      {view === "lang" && (
-        <>
-          <h2 className="sr-only">{t("ta", "pick_lang")} <span lang="en">{t("en", "pick_lang")}</span></h2>
-          <button type="button" lang="ta" className={big} onClick={() => void pickLang("ta")}>{t("ta", "lang_name")}</button>
-          <button type="button" lang="en" className={big} onClick={() => void pickLang("en")}>{t("en", "lang_name")}</button>
-        </>
-      )}
-      {view === "role" && (
-        <>
-          <button type="button" autoFocus className={big} onClick={() => void needHelp()}>{t(lang, "need_help")}</button>
-          <button type="button" className={big} onClick={() => setView("helper")}>{t(lang, "can_help")}</button>
-        </>
-      )}
-      <p role="status" className="min-h-7">{view === "loading" ? t(lang, "one_moment") : note ? t(lang, note) : ""}</p>
-      </div>
+      <div className="order-2 mt-3 flex justify-center bg-page px-4 py-3 min-[900px]:mt-0 min-[900px]:items-center min-[900px]:px-12">
+        <Troubles langs={picking ? ["ta", "en"] : [lang]} picked={picked} onPick={setPicked} />
       </div>
     </main>
   );

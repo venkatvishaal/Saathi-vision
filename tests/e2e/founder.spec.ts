@@ -46,6 +46,20 @@ for (const size of [{ width: 360, height: 780 }, { width: 1280, height: 800 }]) 
   });
 }
 
+test("what she taps on the opening starts the conversation, whatever her work is", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto(base);
+  await page.getByRole("button", { name: "pricing" }).click(); // kept when she then picks a language
+  await page.getByRole("button", { name: "English" }).click();
+  await page.getByRole("button", { name: "staff" }).click();
+  await page.getByRole("button", { name: "quality" }).click();
+  await page.getByRole("button", { name: "quality" }).click(); // a second tap takes it back
+  await expect(page.getByText("We will start with: pricing, staff.")).toBeVisible();
+  await page.getByRole("button", { name: "I need help" }).click();
+  await expect(page.getByText("› My problem: pricing, staff.")).toHaveCount(1);
+  await expect(page.getByText(/What work do you do/)).toBeVisible();
+});
+
 test("keyboard alone, in English", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto(base);
