@@ -67,7 +67,7 @@ test("Tamil founder and English helper: sign-up, offer, accept, three notes each
   helpers.push(helperId);
   // She tells what she solved, the AI proposes labels, she adds one and saves.
   await helper.getByLabel("Which problem did you solve, in what business, and how?").fill("In my tailoring shop I raised the price and my buyers stayed.");
-  await helper.getByRole("button", { name: "Next" }).click();
+  await helper.getByRole("button", { name: "Next", exact: true }).click();
   await expect(helper.getByRole("checkbox", { name: "Tailoring" })).toBeChecked();
   await expect(helper.getByRole("checkbox", { name: "pricing" })).toBeChecked();
   await helper.getByRole("checkbox", { name: "Repair" }).check();

@@ -38,10 +38,10 @@ test("the team checks a helper, approves a story and jumps a founder to day 5", 
     const team = await (await browser.newContext({ viewport: { width: 360, height: 780 } })).newPage();
     await team.goto(`${base}/team`);
     await team.getByLabel("Team code").fill("not-the-right-code-at-all");
-    await team.getByRole("button", { name: "Open" }).click();
+    await team.getByRole("button", { name: "Open", exact: true }).click();
     await expect(team.getByText("That code is not right.")).toBeVisible();
     await team.getByLabel("Team code").fill(process.env.TEAM_TOKEN!);
-    await team.getByRole("button", { name: "Open" }).click();
+    await team.getByRole("button", { name: "Open", exact: true }).click();
 
     const waiting = team.getByRole("region", { name: "Helpers to check" }).getByRole("article", { name });
     await expect(waiting).toContainText("Solved: pricing");
