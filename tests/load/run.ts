@@ -8,6 +8,9 @@ import { db } from "@/server/db";
 const base = process.argv[2]?.replace(/\/$/, ""), count = Number(process.argv[3] ?? 50);
 if (!base || !Number.isInteger(count) || count < 1 || count > 50) throw new Error("usage: run.ts <address> [1 to 50 founders]");
 const PAUSE_MS = 2_000; // between her answers; a real person is slower
+// Lets this test through the login Vercel puts on previews. The key is made in Vercel, Deployment Protection.
+const key = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+const bypass: Record<string, string> = key ? { "x-vercel-protection-bypass": key } : {};
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Founder { id: string; cookie: string }
@@ -39,7 +42,7 @@ async function send(f: Founder, path: string, body?: object, record = true): Pro
   let status = 0, reply: { step?: string } = {};
   try {
     const res = await fetch(`${base}/api/${path}`, { method: body ? "POST" : "GET", signal: AbortSignal.timeout(30_000),
-      headers: { cookie: f.cookie, "content-type": "application/json" }, body: body && JSON.stringify(body) });
+      headers: { cookie: f.cookie, "content-type": "application/json", ...bypass }, body: body && JSON.stringify(body) });
     status = res.status;
     reply = await res.json();
   } catch { status ||= 0; } // 0: no answer, counted as a failure below
